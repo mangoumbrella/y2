@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+Nothing noticeable unreleased.
+
+## v2026.3
+
 - All commands now share one optional `y2.json` for their settings.
 - `y2 asc iap template` now prints a `y2.json`. Files in the previous format still work when passed to the other `iap` commands.
 - New `y2 xcode testflight` command to build an iOS app and put it on TestFlight, without fastlane.
