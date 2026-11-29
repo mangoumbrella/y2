@@ -2,6 +2,7 @@ import json
 import shutil
 import subprocess
 
+from y2 import _settings
 from y2._config import console
 
 
@@ -9,7 +10,10 @@ def cleanup(base_branch: str | None = None, dry_run: bool = False) -> None:
     _preflight()
 
     if not base_branch:
-        base_branch = _get_default_branch()
+        base_branch = (
+            _settings.load().get("gh", "cleanup", "baseBranch")
+            or _get_default_branch()
+        )
 
     current_branch = _git(["rev-parse", "--abbrev-ref", "HEAD"]).strip()
 

@@ -31,15 +31,22 @@ pipx install y2
 Publish in-app purchase localizations from a file you keep in your repo:
 
 ```console
-y2 asc iap template --locales en-US,ja > iap.json
-y2 asc iap sync iap.json          # shows what would change
-y2 asc iap sync iap.json --yes    # sends it
+y2 asc iap template --locales en-US,ja > y2.json
+y2 asc iap sync          # shows what would change
+y2 asc iap sync --yes    # sends it
 ```
 
 Bump the build number of an Xcode project, and commit it:
 
 ```console
 y2 xcode bump --commit
+```
+
+Build an iOS app and put it on TestFlight, after a run that sends nothing:
+
+```console
+y2 xcode testflight --dry-run
+y2 xcode testflight
 ```
 
 Delete the local branches whose pull request has already been merged:
@@ -53,6 +60,34 @@ Print the version of an installed package:
 ```console
 y2 pv y2
 ```
+
+## Configuration
+
+Commands share one optional `y2.json`, found in the current directory or the
+nearest parent inside the repository. Its sections follow the commands:
+
+```json
+{
+  "bundleId": "com.example.MyApp",
+  "asc": {
+    "keyPath": "~/keys/app_store_connect.json",
+    "iap": {"productId": "com.example.MyApp.premium", "localizations": {}}
+  },
+  "gh": {"cleanup": {"baseBranch": "main"}},
+  "hig": {"download": {"to": "hig", "numThreads": 8}},
+  "xcode": {
+    "project": "MyApp.xcodeproj",
+    "scheme": "MyApp",
+    "teamId": "ABCDE12345",
+    "testflight": {"groups": ["Beta Testers"], "changelog": "Version {version}."}
+  }
+}
+```
+
+Paths are relative to the file. Flags and environment variables win over it, and
+flags that approve something, such as `--yes`, cannot be set in it.
+
+## Reference
 
 Every command, flag and environment variable is listed under
 [Commands](commands.md), generated from `y2` itself.

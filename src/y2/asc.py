@@ -15,6 +15,8 @@ Every command needs an App Store Connect API key, taken from the first of:
 
     $Y2_ASC_KEY_ID + $Y2_ASC_ISSUER_ID + $Y2_ASC_PRIVATE_KEY_PATH
 
+    asc.keyPath in y2.json, a path to the same kind of file
+
 Create the key under Users and Access > Integrations in App Store Connect.\
 """
 
@@ -22,16 +24,23 @@ _IAP_HELP = (
     """\
 Manage in-app purchases.
 
-Localizations are read from a JSON file that you own and keep in your repo:
+Localizations are read from the y2.json in your repo:
 
     {
       "bundleId": "com.example.MyApp",
-      "productId": "com.example.MyApp.premium",
-      "localizations": {
-        "en-US":   {"name": "Remove ads", "description": "One-time purchase."},
-        "zh-Hans": {"name": "移除广告", "description": "一次性付费。"}
+      "asc": {
+        "iap": {
+          "productId": "com.example.MyApp.premium",
+          "localizations": {
+            "en-US":   {"name": "Remove ads", "description": "One-time purchase."},
+            "zh-Hans": {"name": "移除广告", "description": "一次性付费。"}
+          }
+        }
       }
     }
+
+The commands also take a path to another file, either like this one or with
+bundleId, productId and localizations at its top level.
 
 What each field means:
 
@@ -50,11 +59,11 @@ edit by hand is never touched.
 Start a file, fill it in, preview, then send:
 
     y2 asc iap list --bundle-id com.example.App
-    y2 asc iap template --locales en-US,ja > iap.json
-    y2 asc iap localizations iap.json
-    y2 asc iap sync iap.json
-    y2 asc iap sync iap.json --yes
-    y2 asc iap submit iap.json --yes
+    y2 asc iap template --locales en-US,ja > y2.json
+    y2 asc iap localizations
+    y2 asc iap sync
+    y2 asc iap sync --yes
+    y2 asc iap submit --yes
 
 `sync` and `submit` only report what they would do until you pass --yes.
 
@@ -77,13 +86,13 @@ app.command(iap)
 
 
 @iap.command(name="list")
-def iap_list(*, bundle_id: str, key_path: pathlib.Path | None = None):
+def iap_list(*, bundle_id: str | None = None, key_path: pathlib.Path | None = None):
     """List the in-app purchases of an app.
 
     Parameters
     ----------
     bundle_id
-        Bundle identifier of the app, e.g. com.example.MyApp.
+        Bundle identifier of the app. Defaults to bundleId in y2.json.
     key_path
         App Store Connect API key JSON. Defaults to $Y2_ASC_KEY_PATH.
     """
@@ -105,7 +114,7 @@ def iap_localizations(
     Parameters
     ----------
     config
-        Localization config file to read the app and product ids from.
+        Config file to use instead of y2.json.
     bundle_id
         Bundle identifier of the app. Overrides the config file.
     product_id
@@ -122,7 +131,7 @@ def iap_localizations(
 
 @iap.command(name="sync")
 def iap_sync(
-    config: pathlib.Path,
+    config: pathlib.Path | None = None,
     *,
     yes: bool = False,
     key_path: pathlib.Path | None = None,
@@ -134,7 +143,7 @@ def iap_sync(
     Parameters
     ----------
     config
-        Localization config file. See `y2 asc iap template`.
+        Config file to use instead of y2.json. See `y2 asc iap template`.
     yes
         Actually send the changes instead of only reporting them.
     key_path
@@ -159,7 +168,7 @@ def iap_submit(
     Parameters
     ----------
     config
-        Localization config file to read the app and product ids from.
+        Config file to use instead of y2.json.
     bundle_id
         Bundle identifier of the app. Overrides the config file.
     product_id
@@ -187,7 +196,7 @@ def iap_template(
     product_id: str = "",
     locales: str | None = None,
 ):
-    """Print a starter localization config file to redirect into a JSON file.
+    """Print a starter y2.json with in-app purchase localizations.
 
     Without --locales you get a filled-in two-locale example to copy from. With
     --locales you get those locales with empty name and description fields;
