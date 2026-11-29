@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- All commands now share one optional `y2.json` for their settings.
+- `y2 asc iap template` now prints a `y2.json`. Files in the previous format still work when passed to the other `iap` commands.
+- New `y2 xcode testflight` command to build an iOS app and put it on TestFlight, without fastlane.
 - Add detailed instructions on how to set up xcode project for the version management feature.
 - New documentation site at [y2.readthedocs.io](https://y2.readthedocs.io), with a command reference generated from the CLI itself.
 

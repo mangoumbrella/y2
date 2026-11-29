@@ -1,14 +1,10 @@
 import json
-import os
 import pathlib
-import time
-import urllib.error
-import urllib.request
 
+from y2 import _settings
+from y2._asc_api import bearer_token, find_app_id, get, patch, post
 from y2._config import console
 
-
-_HOST = "https://api.appstoreconnect.apple.com"
 
 # App Store Connect rejects longer values.
 _NAME_LIMIT = 30
@@ -70,10 +66,13 @@ _TEMPLATE_LOCALIZATIONS = {
 }
 
 
-def iap_list(*, bundle_id: str, key_path: pathlib.Path | None) -> None:
-    token = _bearer_token(key_path)
-    app_id = _find_app_id(token, bundle_id)
-    purchases = _get(token, f"/v1/apps/{app_id}/inAppPurchasesV2?limit=200")["data"]
+def iap_list(*, bundle_id: str | None, key_path: pathlib.Path | None) -> None:
+    bundle_id = bundle_id or _settings.load().get("bundleId")
+    if not bundle_id:
+        console.fatal("Missing bundle id. Pass --bundle-id or set bundleId in y2.json.")
+    token = bearer_token(key_path)
+    app_id = find_app_id(token, bundle_id)
+    purchases = get(token, f"/v1/apps/{app_id}/inAppPurchasesV2?limit=200")["data"]
     if not purchases:
         console.print(f"No in-app purchases found for [cyan]{bundle_id}[/cyan].")
         return
@@ -95,7 +94,7 @@ def iap_localizations(
     key_path: pathlib.Path | None,
 ) -> None:
     bundle_id, product_id, _ = _resolve_target(config, bundle_id, product_id)
-    token = _bearer_token(key_path)
+    token = bearer_token(key_path)
     purchase = _find_purchase(token, bundle_id, product_id)
     current = _current_localizations(token, purchase["id"])
     console.print(
@@ -112,11 +111,13 @@ def iap_localizations(
         )
 
 
-def iap_sync(*, config: pathlib.Path, yes: bool, key_path: pathlib.Path | None) -> None:
+def iap_sync(
+    *, config: pathlib.Path | None, yes: bool, key_path: pathlib.Path | None
+) -> None:
     bundle_id, product_id, localizations = _resolve_target(config, None, None)
     _validate(localizations)
 
-    token = _bearer_token(key_path)
+    token = bearer_token(key_path)
     purchase = _find_purchase(token, bundle_id, product_id)
     current = _current_localizations(token, purchase["id"])
 
@@ -160,7 +161,7 @@ def iap_sync(*, config: pathlib.Path, yes: bool, key_path: pathlib.Path | None) 
 
     for locale in creates:
         copy = localizations[locale]
-        _post(
+        post(
             token,
             "/v1/inAppPurchaseLocalizations",
             {
@@ -184,7 +185,7 @@ def iap_sync(*, config: pathlib.Path, yes: bool, key_path: pathlib.Path | None) 
     for locale in updates:
         copy = localizations[locale]
         localization_id = current[locale]["id"]
-        _patch(
+        patch(
             token,
             f"/v1/inAppPurchaseLocalizations/{localization_id}",
             {
@@ -212,7 +213,7 @@ def iap_submit(
     key_path: pathlib.Path | None,
 ) -> None:
     bundle_id, product_id, _ = _resolve_target(config, bundle_id, product_id)
-    token = _bearer_token(key_path)
+    token = bearer_token(key_path)
     purchase = _find_purchase(token, bundle_id, product_id)
     console.print(
         f"[cyan]{product_id}[/cyan] id={purchase['id']} "
@@ -224,7 +225,7 @@ def iap_submit(
             "for App Store review."
         )
         return
-    _post(
+    post(
         token,
         "/v1/inAppPurchaseSubmissions",
         {
@@ -261,9 +262,13 @@ def iap_template(*, bundle_id: str, product_id: str, locales: str | None) -> Non
         json.dumps(
             {
                 "bundleId": bundle_id,
-                "productId": product_id or f"{bundle_id}.premium",
-                "_comment": _TEMPLATE_COMMENT,
-                "localizations": body,
+                "asc": {
+                    "iap": {
+                        "productId": product_id or f"{bundle_id}.premium",
+                        "_comment": _TEMPLATE_COMMENT,
+                        "localizations": body,
+                    }
+                },
             },
             indent=2,
             ensure_ascii=False,
@@ -307,29 +312,30 @@ def _markup_safe(text: str) -> str:
 def _resolve_target(
     config: pathlib.Path | None, bundle_id: str | None, product_id: str | None
 ) -> tuple[str, str, dict]:
-    localizations: dict = {}
-    if config is not None:
-        if not config.exists():
-            console.fatal(f"Config file not found: {config}")
-        try:
-            parsed = json.loads(config.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as error:
-            console.fatal(f"Config file is not valid JSON: {error}")
-        bundle_id = bundle_id or parsed.get("bundleId")
-        product_id = product_id or parsed.get("productId")
-        localizations = parsed.get("localizations") or {}
-        if not isinstance(localizations, dict):
-            console.fatal('Config file field "localizations" must be an object.')
+    if config is None:
+        settings = _settings.load()
+        data = {"bundleId": settings.get("bundleId"), **settings.get("asc", "iap", default={})}
+    else:
+        data = _settings.read_json(config)
+        if "asc" in data:
+            data = {"bundleId": data.get("bundleId"), **data["asc"].get("iap", {})}
+    bundle_id = bundle_id or data.get("bundleId")
+    product_id = product_id or data.get("productId")
+    localizations = data.get("localizations") or {}
+    if not isinstance(localizations, dict):
+        console.fatal('Config file field "localizations" must be an object.')
     if not bundle_id:
-        console.fatal("Missing bundle id. Pass --bundle-id or a config file.")
+        console.fatal("Missing bundle id. Pass --bundle-id or set bundleId in y2.json.")
     if not product_id:
-        console.fatal("Missing product id. Pass --product-id or a config file.")
+        console.fatal(
+            "Missing product id. Pass --product-id or set asc.iap.productId in y2.json."
+        )
     return bundle_id, product_id, localizations
 
 
 def _validate(localizations: dict) -> None:
     if not localizations:
-        console.fatal('Config file has no "localizations" entries.')
+        console.fatal('There are no localizations to sync. Set asc.iap.localizations in y2.json.')
     problems = []
     for locale, copy in sorted(localizations.items()):
         if locale not in _KNOWN_LOCALES:
@@ -359,67 +365,9 @@ def _validate(localizations: dict) -> None:
         )
 
 
-def _bearer_token(key_path: pathlib.Path | None) -> str:
-    import jwt
-
-    key_id, issuer_id, private_key = _load_credentials(key_path)
-    now = int(time.time())
-    return jwt.encode(
-        {
-            "iss": issuer_id,
-            "iat": now,
-            "exp": now + 900,
-            "aud": "appstoreconnect-v1",
-        },
-        private_key,
-        algorithm="ES256",
-        headers={"kid": key_id, "typ": "JWT"},
-    )
-
-
-def _load_credentials(key_path: pathlib.Path | None) -> tuple[str, str, str]:
-    """Resolve an API key from a fastlane-style JSON file or the environment."""
-    path = key_path or (
-        pathlib.Path(os.environ["Y2_ASC_KEY_PATH"]) if os.environ.get("Y2_ASC_KEY_PATH") else None
-    )
-    if path is not None:
-        if not path.exists():
-            console.fatal(f"App Store Connect key not found: {path}")
-        try:
-            key = json.loads(path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as error:
-            console.fatal(f"App Store Connect key is not valid JSON: {error}")
-        missing = [f for f in ("key_id", "issuer_id", "key") if not key.get(f)]
-        if missing:
-            console.fatal(f"Key file {path} is missing: {', '.join(missing)}")
-        return key["key_id"], key["issuer_id"], key["key"]
-
-    key_id = os.environ.get("Y2_ASC_KEY_ID")
-    issuer_id = os.environ.get("Y2_ASC_ISSUER_ID")
-    private_key = os.environ.get("Y2_ASC_PRIVATE_KEY")
-    private_key_path = os.environ.get("Y2_ASC_PRIVATE_KEY_PATH")
-    if private_key_path and not private_key:
-        private_key = pathlib.Path(private_key_path).read_text(encoding="utf-8")
-    if key_id and issuer_id and private_key:
-        return key_id, issuer_id, private_key
-
-    console.fatal(
-        "No App Store Connect API key. Pass --key-path, or set $Y2_ASC_KEY_PATH to a JSON "
-        'file with "key_id", "issuer_id" and "key", or set $Y2_ASC_KEY_ID, $Y2_ASC_ISSUER_ID '
-        "and $Y2_ASC_PRIVATE_KEY_PATH."
-    )
-
-
-def _find_app_id(token: str, bundle_id: str) -> str:
-    apps = _get(token, f"/v1/apps?filter[bundleId]={bundle_id}&limit=200")["data"]
-    if not apps:
-        console.fatal(f"No app found with bundle id {bundle_id}.")
-    return apps[0]["id"]
-
-
 def _find_purchase(token: str, bundle_id: str, product_id: str) -> dict:
-    app_id = _find_app_id(token, bundle_id)
-    purchases = _get(token, f"/v1/apps/{app_id}/inAppPurchasesV2?limit=200")["data"]
+    app_id = find_app_id(token, bundle_id)
+    purchases = get(token, f"/v1/apps/{app_id}/inAppPurchasesV2?limit=200")["data"]
     for purchase in purchases:
         if purchase["attributes"]["productId"] == product_id:
             return purchase
@@ -431,51 +379,7 @@ def _find_purchase(token: str, bundle_id: str, product_id: str) -> dict:
 
 def _current_localizations(token: str, purchase_id: str) -> dict:
     # The localizations hang off the v2 in-app purchase resource, not v1.
-    page = _get(
+    page = get(
         token, f"/v2/inAppPurchases/{purchase_id}/inAppPurchaseLocalizations?limit=200"
     )
     return {entry["attributes"]["locale"]: entry for entry in page["data"]}
-
-
-def _get(token: str, path: str) -> dict:
-    return _request("GET", token, path, None)
-
-
-def _post(token: str, path: str, body: dict) -> dict:
-    return _request("POST", token, path, body)
-
-
-def _patch(token: str, path: str, body: dict) -> dict:
-    return _request("PATCH", token, path, body)
-
-
-def _request(method: str, token: str, path: str, body: dict | None) -> dict:
-    request = urllib.request.Request(
-        _HOST + path,
-        data=json.dumps(body).encode("utf-8") if body is not None else None,
-        method=method,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-        },
-    )
-    try:
-        with urllib.request.urlopen(request) as response:
-            raw = response.read()
-    except urllib.error.HTTPError as error:
-        console.fatal(
-            f"{method} {path} returned {error.code}\n  " + _error_detail(error.read())
-        )
-    except urllib.error.URLError as error:
-        console.fatal(f"{method} {path} failed: {error.reason}")
-    return json.loads(raw) if raw else {}
-
-
-def _error_detail(payload: bytes) -> str:
-    try:
-        errors = json.loads(payload).get("errors", [])
-    except (json.JSONDecodeError, AttributeError):
-        return payload.decode("utf-8", "replace")
-    return "\n  ".join(
-        f"{error.get('title')}: {error.get('detail')}" for error in errors
-    )

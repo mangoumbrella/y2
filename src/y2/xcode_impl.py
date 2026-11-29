@@ -4,6 +4,7 @@ import pathlib
 import re
 import subprocess
 
+from y2 import _settings
 from y2._config import console, mkdtemp
 
 
@@ -16,6 +17,7 @@ def bump(
     store_version_bump_year: bool = False,
     commit: bool = False,
 ):
+    xcode_project = xcode_project or _settings.load().get_path("xcode", "project")
     if xcode_project:
         pbxproj = xcode_project / _PBXPROJ
     else:
@@ -29,7 +31,7 @@ def bump(
         console.fatal(f"Xcode project not found: {pbxproj!s}")
 
     if commit:
-        _ensure_git_clean()
+        _ensure_git_clean(pbxproj.parent.parent)
 
     content = pbxproj.read_text()
     builds = re.findall(r"\n\s+VERSION_BUILD = (\d+);\s*\n", content)
@@ -64,14 +66,20 @@ def bump(
     pbxproj.write_text(content)
 
     if commit:
-        _commit_changes(store_version=store_version)
+        _commit_changes(pbxproj.parent.parent, store_version=store_version)
+
+
+def build_version(xcode_project: pathlib.Path) -> str | None:
+    content = (xcode_project / _PBXPROJ).read_text(encoding="utf-8")
+    match = re.search(r"\n\s+VERSION_BUILD = (\d+);", content)
+    return match[1] if match else None
 
 
 def build_and_upload(project_dir: pathlib.Path | None = None):
     if project_dir:
         project_dir = project_dir.absolute()
     else:
-        project_dir = pathlib.Path.cwd()
+        project_dir = _settings.load().directory
 
     if not (project_dir / "fastlane" / "Gymfile").exists():
         console.fatal(
@@ -93,9 +101,9 @@ def build_and_upload(project_dir: pathlib.Path | None = None):
     )
 
 
-def _ensure_git_clean() -> None:
+def _ensure_git_clean(directory: pathlib.Path) -> None:
     result = subprocess.run(
-        ["git", "status", "--porcelain"], capture_output=True, text=True
+        ["git", "status", "--porcelain"], capture_output=True, text=True, cwd=directory
     )
     if result.returncode != 0:
         console.fatal("Failed to check git status")
@@ -107,10 +115,10 @@ def _ensure_git_clean() -> None:
         )
 
 
-def _commit_changes(store_version: bool) -> None:
-    subprocess.check_call(["git", "add", "."])
+def _commit_changes(directory: pathlib.Path, store_version: bool) -> None:
+    subprocess.check_call(["git", "add", "."], cwd=directory)
     if store_version:
         message = "Bump version after store release and uploading to TF."
     else:
         message = "Bump version after uploading to TF."
-    subprocess.check_call(["git", "commit", "-m", message])
+    subprocess.check_call(["git", "commit", "-m", message], cwd=directory)
