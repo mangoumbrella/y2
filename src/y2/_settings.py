@@ -50,6 +50,7 @@ _SCHEMA = {
         "workspace": _STRING,
         "scheme": _STRING,
         "teamId": _STRING,
+        "signingKey": {"keyId": _STRING, "issuerId": _STRING, "path": _STRING},
         "testflight": {
             "groups": _STRINGS,
             "changelog": _STRING,

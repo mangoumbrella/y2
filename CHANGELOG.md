@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-Nothing noticeable unreleased.
+- `y2 xcode testflight` can sign with an App Store Connect API key, set as `xcode.signingKey` in `y2.json`, so it works without an Apple ID in Xcode.
 
 ## v2026.3
 

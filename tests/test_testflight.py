@@ -101,6 +101,64 @@ def test_settings_need_both_crashlytics_paths():
         tf.check_settings(settings(crashlytics={"uploadSymbols": "x"}))
 
 
+def signed(tmp_path, **changes):
+    key = tmp_path / "AuthKey.p8"
+    key.touch()
+    found = settings(tmp_path)
+    found._data["xcode"]["signingKey"] = {
+        "keyId": "KID",
+        "issuerId": "ISS",
+        "path": "AuthKey.p8",
+    } | changes
+    return found
+
+
+def test_signs_with_the_account_in_xcode_by_default():
+    assert tf.signing_arguments(settings()) == ["-allowProvisioningUpdates"]
+
+
+def test_signing_key_is_used_to_archive_and_export(tmp_path, monkeypatch):
+    seen = []
+
+    def xcodebuild(args, cwd, log):
+        seen.append(args)
+        (tmp_path / "export").mkdir(exist_ok=True)
+        (tmp_path / "export" / "App.ipa").touch()
+
+    monkeypatch.setattr(tf, "_xcodebuild", xcodebuild)
+    found = signed(tmp_path)
+    tf.archive_app(found, tmp_path, tmp_path)
+    tf.export_ipa(found, tmp_path / "app.xcarchive", tmp_path)
+    assert len(seen) == 2
+    for args in seen:
+        at = args.index("-authenticationKeyPath")
+        assert args[at : at + 6] == [
+            "-authenticationKeyPath",
+            str((tmp_path / "AuthKey.p8").resolve()),
+            "-authenticationKeyID",
+            "KID",
+            "-authenticationKeyIssuerID",
+            "ISS",
+        ]
+
+
+@pytest.mark.parametrize("missing", ["keyId", "issuerId", "path"])
+def test_signing_key_must_be_complete(tmp_path, missing):
+    with pytest.raises(SystemExit):
+        tf.check_settings(signed(tmp_path, **{missing: ""}))
+
+
+def test_missing_signing_key_stops_before_the_build(tmp_path):
+    with pytest.raises(SystemExit):
+        tf.check_settings(signed(tmp_path, path="nowhere.p8"))
+
+
+def test_signing_key_is_a_known_setting(tmp_path):
+    path = tmp_path / "y2.json"
+    path.write_text(json.dumps(signed(tmp_path)._data))
+    assert _settings.parse(path)["xcode"]["signingKey"]["keyId"] == "KID"
+
+
 def test_changelog_prefers_command_output(tmp_path):
     command = [sys.executable, "-c", "print('notes for {version}')"]
     found = tf.changelog(settings(tmp_path, changelogCommand=command), "2026.1")

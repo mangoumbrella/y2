@@ -148,6 +148,8 @@ def check_settings(settings: _settings.Settings) -> None:
         settings.require(*keys)
     if not (settings.get("xcode", "workspace") or settings.get("xcode", "project")):
         console.fatal(f"Set xcode.workspace or xcode.project in {settings.path}.")
+    # A wrong path would otherwise only show after the archive.
+    signing_arguments(settings)
     section = settings.get("xcode", "testflight", default={})
     if not (section.get("changelog") or section.get("changelogCommand")):
         console.fatal(
@@ -157,6 +159,28 @@ def check_settings(settings: _settings.Settings) -> None:
     if section.get("crashlytics"):
         for name in ("uploadSymbols", "googleServiceInfo"):
             settings.require("xcode", "testflight", "crashlytics", name)
+
+
+def signing_arguments(settings: _settings.Settings) -> list[str]:
+    """How xcodebuild gets certificates and profiles."""
+    arguments = ["-allowProvisioningUpdates"]
+    if not settings.get("xcode", "signingKey"):
+        return arguments
+    key_id = settings.require("xcode", "signingKey", "keyId")
+    issuer_id = settings.require("xcode", "signingKey", "issuerId")
+    settings.require("xcode", "signingKey", "path")
+    path = settings.get_path("xcode", "signingKey", "path")
+    if not path.is_file():
+        console.fatal(f"Signing key not found: {path}")
+    return arguments + [
+        "-authenticationKeyPath",
+        # xcodebuild runs in other directories, and accepts only absolute paths.
+        str(path.resolve()),
+        "-authenticationKeyID",
+        key_id,
+        "-authenticationKeyIssuerID",
+        issuer_id,
+    ]
 
 
 def copy_project(
@@ -195,7 +219,7 @@ def archive_app(
             # `y2 clean` does not reach.
             "-derivedDataPath",
             str(work_dir / "DerivedData"),
-            "-allowProvisioningUpdates",
+            *signing_arguments(settings),
             "archive",
         ],
         cwd=source_dir,
@@ -245,7 +269,7 @@ def export_ipa(
             str(options),
             "-exportPath",
             str(output),
-            "-allowProvisioningUpdates",
+            *signing_arguments(settings),
         ],
         cwd=work_dir,
         log=work_dir / "export.log",
