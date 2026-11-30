@@ -96,6 +96,11 @@ y2.json in your repo:
         "workspace": "MyApp.xcworkspace",
         "scheme": "MyApp",
         "teamId": "ABCDE12345",
+        "signingKey": {
+          "keyId": "ABC123DEFG",
+          "issuerId": "00000000-0000-0000-0000-000000000000",
+          "path": "~/.appstoreconnect/private_keys/AuthKey_ABC123DEFG.p8"
+        },
         "testflight": {
           "groups": ["Beta Testers"],
           "changelog": "Version {version}.",
@@ -111,6 +116,7 @@ y2.json in your repo:
 What each setting means:
 
     workspace         or project; the workspace is built when both are set
+    signingKey        optional, signs without an Apple ID in Xcode
     groups            optional beta groups, internal or external
     changelog         used when there is no changelogCommand, or it prints nothing
     changelogCommand  optional, run in the directory of y2.json
@@ -126,7 +132,12 @@ Uploaded archives move to ~/Library/Developer/Xcode/Archives, where the Organize
 lists them, and the temporary files are removed. A failed build keeps its files,
 and a dry run its ipa, until `y2 clean`.
 
-It needs an App Store Connect API key, see `y2 asc --help`.\
+It needs an App Store Connect API key, see `y2 asc --help`.
+
+Signing uses the Apple ID in Xcode, or the signingKey when there is one. That is an
+App Store Connect API key with the Admin role, which cloud signing requires. It can be
+another key than the one that uploads, so that the Admin key signs and does nothing
+else. Keep it on this Mac only, as it reaches the whole account.\
 """
 
 
