@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+Nothing noticeable unreleased.
+
+## v2026.5
+
 This release is not backwards compatible.
 
 - The `y2 xcode` commands are now part of `y2 asc`: `y2 asc bump` and `y2 asc build-and-upload`.
