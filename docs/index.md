@@ -39,14 +39,14 @@ y2 asc iap sync --yes    # sends it
 Bump the build number of an Xcode project, and commit it:
 
 ```console
-y2 xcode bump --commit
+y2 asc bump --commit
 ```
 
 Build an iOS app and put it on TestFlight, after a run that sends nothing:
 
 ```console
-y2 xcode testflight --dry-run
-y2 xcode testflight
+y2 asc testflight upload --dry-run
+y2 asc testflight upload
 ```
 
 Delete the local branches whose pull request has already been merged:
@@ -68,24 +68,49 @@ nearest parent inside the repository. Its sections follow the commands:
 
 ```json
 {
-  "bundleId": "com.example.MyApp",
   "asc": {
-    "keyPath": "~/keys/app_store_connect.json",
-    "iap": {"productId": "com.example.MyApp.premium", "localizations": {}}
-  },
-  "gh": {"cleanup": {"baseBranch": "main"}},
-  "hig": {"download": {"to": "hig", "numThreads": 8}},
-  "xcode": {
+    "bundleId": "com.example.MyApp",
+    "teamId": "ABCDE12345",
+    "key": "release",
+    "signingKey": "admin",
     "project": "MyApp.xcodeproj",
     "scheme": "MyApp",
-    "teamId": "ABCDE12345",
+    "iap": {"productId": "com.example.MyApp.premium", "localizations": {}},
     "testflight": {"groups": ["Beta Testers"], "changelog": "Version {version}."}
-  }
+  },
+  "gh": {"cleanup": {"baseBranch": "main"}},
+  "hig": {"download": {"to": "hig", "numThreads": 8}}
 }
 ```
 
 Paths are relative to the file. Flags and environment variables win over it, and
 flags that approve something, such as `--yes`, cannot be set in it.
+
+What belongs to a machine rather than a repository goes in
+`~/.config/y2/config.json`, with sections that follow the commands too. It holds
+the App Store Connect keys that `asc.key` and `asc.signingKey` name:
+
+```json
+{
+  "asc": {
+    "keys": {
+      "release": {
+        "keyId": "ABC123DEFG",
+        "issuerId": "00000000-0000-0000-0000-000000000000",
+        "path": "~/.appstoreconnect/private_keys/AuthKey_ABC123DEFG.p8"
+      },
+      "admin": {
+        "keyId": "HIJ456KLMN",
+        "issuerId": "00000000-0000-0000-0000-000000000000",
+        "path": "~/.appstoreconnect/private_keys/AuthKey_HIJ456KLMN.p8"
+      }
+    }
+  }
+}
+```
+
+One key can do both jobs. `signingKey` is optional, and without it Xcode signs
+with the Apple ID it is signed in to.
 
 ## Reference
 

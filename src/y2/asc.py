@@ -3,19 +3,31 @@ import pathlib
 import cyclopts
 
 
-# These help texts are laid out by hand, so both apps opt out of the default
+# These help texts are laid out by hand, so their apps opt out of the default
 # reStructuredText rendering, which reflows them into paragraphs.
 _CREDENTIALS_HELP = """\
-Every command needs an App Store Connect API key, taken from the first of:
+Talking to App Store Connect needs an API key, named by the first of:
 
-    --key-path FILE
+    --key NAME
 
-    $Y2_ASC_KEY_PATH   a JSON file holding "key_id", "issuer_id" and "key"
-                       (the same format fastlane's api_key_path takes)
+    $Y2_ASC_KEY
 
-    $Y2_ASC_KEY_ID + $Y2_ASC_ISSUER_ID + $Y2_ASC_PRIVATE_KEY_PATH
+    asc.key in y2.json
 
-    asc.keyPath in y2.json, a path to the same kind of file
+Keys have names in ~/.config/y2/config.json, or in $XDG_CONFIG_HOME/y2 when
+that is set. The file stays on this machine, while y2.json can be committed:
+
+    {
+      "asc": {
+        "keys": {
+          "release": {
+            "keyId": "ABC123DEFG",
+            "issuerId": "00000000-0000-0000-0000-000000000000",
+            "path": "~/.appstoreconnect/private_keys/AuthKey_ABC123DEFG.p8"
+          }
+        }
+      }
+    }
 
 Create the key under Users and Access > Integrations in App Store Connect.\
 """
@@ -27,8 +39,8 @@ Manage in-app purchases.
 Localizations are read from the y2.json in your repo:
 
     {
-      "bundleId": "com.example.MyApp",
       "asc": {
+        "bundleId": "com.example.MyApp",
         "iap": {
           "productId": "com.example.MyApp.premium",
           "localizations": {
@@ -39,8 +51,7 @@ Localizations are read from the y2.json in your repo:
       }
     }
 
-The commands also take a path to another file, either like this one or with
-bundleId, productId and localizations at its top level.
+The commands also take a path to another file like this one.
 
 What each field means:
 
@@ -73,9 +84,215 @@ Start a file, fill it in, preview, then send:
 
 app = cyclopts.App(
     name="asc",
-    help=f"Talk to the App Store Connect API.\n\n{_CREDENTIALS_HELP}",
+    help=f"Ship apps through App Store Connect.\n\n{_CREDENTIALS_HELP}",
     help_format="plaintext",
 )
+
+# Laid out by hand, so opt out of the default reStructuredText rendering, which
+# reflows it into paragraphs.
+_BUMP_HELP = """\
+Bump app versions.
+
+Versions live in two user-defined build settings that the app target's Debug and
+Release configurations both carry, with the same values in each:
+
+    CURRENT_PROJECT_VERSION = "$(VERSION_BUILD)";
+    MARKETING_VERSION = "$(VERSION_STORE)";
+    VERSION_BUILD = 1;
+    VERSION_STORE = 2026.1;
+
+To add them in Xcode, select the app target, then under Build Settings use the +
+button ("Add User-Defined Setting") for VERSION_BUILD and VERSION_STORE, and
+point the two built-in settings at them.
+
+Set them on the app target only. A target-level setting is invisible to other
+targets, so test targets keep their own literal versions, and each name has to
+appear exactly twice in project.pbxproj for bump to run.
+
+VERSION_BUILD is the build number, bumped on every upload. VERSION_STORE is the
+version the App Store shows, written as <year>.<release> and bumped only when
+you ship:
+
+    y2 asc bump                              VERSION_BUILD 1 to 2
+    y2 asc bump --store-version              VERSION_STORE 2026.1 to 2026.2
+    y2 asc bump --store-version \\
+                --store-version-bump-year    VERSION_STORE 2026.2 to 2027.1\
+"""
+
+
+@app.command(help=_BUMP_HELP, help_format="plaintext")
+def bump(
+    xcode_project: pathlib.Path | None = None,
+    store_version: bool = False,
+    store_version_bump_year: bool = False,
+    commit: bool = False,
+):
+    """Bump app versions.
+
+    Parameters
+    ----------
+    xcode_project
+        The .xcodeproj directory. Defaults to asc.project in y2.json, then to the
+        one in the current directory.
+    store_version
+        Also bump VERSION_STORE, for a release that reaches the App Store.
+    store_version_bump_year
+        With --store-version, bump the year instead of the release number.
+        Never lands on a year earlier than the current one.
+    commit
+        Commit the bump. Requires a clean working tree.
+    """
+    from . import xcode_impl
+
+    return xcode_impl.bump(
+        xcode_project=xcode_project,
+        store_version=store_version,
+        store_version_bump_year=store_version_bump_year,
+        commit=commit,
+    )
+
+
+@app.command
+def build_and_upload(project_dir: pathlib.Path | None = None):
+    """Build and upload the project using fastlane."""
+    from . import xcode_impl
+
+    return xcode_impl.build_and_upload(project_dir=project_dir)
+
+
+# Laid out by hand, see _BUMP_HELP.
+_TESTFLIGHT_HELP = """\
+Put an iOS app on TestFlight, without fastlane.
+
+`upload` archives a temporary copy of the project, uploads it, waits for App
+Store Connect to process it, sets the changelog, and adds it to beta groups.
+Adding a build to an external group can notify its testers. Settings come from
+the y2.json in your repo:
+
+    {
+      "asc": {
+        "bundleId": "com.example.MyApp",
+        "teamId": "ABCDE12345",
+        "key": "release",
+        "signingKey": "admin",
+        "workspace": "MyApp.xcworkspace",
+        "scheme": "MyApp",
+        "testflight": {
+          "groups": ["Beta Testers"],
+          "changelog": "Version {version}.",
+          "changelogCommand": ["./notes.sh", "{version}"],
+          "crashlytics": {
+            "uploadSymbols": "~/bin/upload-symbols",
+            "googleServiceInfo": "MyApp/GoogleService-Info.plist"
+          }
+        }
+      }
+    }
+
+What each setting means:
+
+    workspace         or project; the workspace is built when both are set
+    signingKey        optional name of a key, signs without an Apple ID in Xcode
+    groups            optional beta groups, internal or external
+    changelog         used without a changelogCommand, or when it prints nothing
+    changelogCommand  optional, run in the directory of y2.json
+    changelogLocale   optional, defaults to en-US
+    crashlytics       optional, uploads the symbols to Firebase Crashlytics
+
+The build number is uploaded as it is in the project, and the project is bumped
+once the upload succeeds. Pass --no-bump to leave it alone. To finish a build
+that was uploaded but not distributed, which needs none of the settings for
+building:
+
+    y2 asc testflight distribute 2026.1 12
+
+Uploaded archives move to ~/Library/Developer/Xcode/Archives, where the
+Organizer lists them, and the temporary files are removed. A failed build keeps
+its files, and a dry run its ipa, until `y2 clean`.
+
+It needs an App Store Connect API key, see `y2 asc --help`.
+
+Signing uses the Apple ID in Xcode, unless a key is named by the first of:
+
+    --signing-key NAME
+
+    $Y2_ASC_SIGNING_KEY
+
+    asc.signingKey in y2.json
+
+The name is of a key in ~/.config/y2/config.json, see `y2 asc --help`. Cloud
+signing requires the Admin role. It can be another key than the one that
+uploads, so that y2 uses the Admin key to sign and for nothing else. Keep it on
+this Mac only, as it reaches the whole account.\
+"""
+
+
+testflight = cyclopts.App(
+    name="testflight",
+    help=_TESTFLIGHT_HELP,
+    help_format="plaintext",
+)
+app.command(testflight)
+
+
+@testflight.command(name="upload")
+def testflight_upload(
+    *,
+    dry_run: bool = False,
+    bump: bool = True,
+    key: str | None = None,
+    signing_key: str | None = None,
+):
+    """Build an iOS app, upload it and distribute it.
+
+    Parameters
+    ----------
+    dry_run
+        Build, export and check everything, but send nothing.
+    bump
+        Raise VERSION_BUILD in the project once the build is uploaded, uncommitted.
+    key
+        Name of the App Store Connect API key. Defaults to $Y2_ASC_KEY, then to
+        asc.key in y2.json.
+    signing_key
+        Name of the key to sign with. Defaults to $Y2_ASC_SIGNING_KEY, then to
+        asc.signingKey in y2.json, then to the Apple ID in Xcode.
+    """
+    from . import testflight_impl
+
+    return testflight_impl.upload(
+        dry_run=dry_run, bump=bump, key=key, signing_key=signing_key
+    )
+
+
+@testflight.command(name="distribute")
+def testflight_distribute(
+    version: str,
+    build: str,
+    *,
+    dry_run: bool = False,
+    key: str | None = None,
+):
+    """Distribute a build that is already uploaded.
+
+    Parameters
+    ----------
+    version
+        Version of the build, e.g. 2026.1.
+    build
+        Build number.
+    dry_run
+        Check everything, but send nothing.
+    key
+        Name of the App Store Connect API key. Defaults to $Y2_ASC_KEY, then to
+        asc.key in y2.json.
+    """
+    from . import testflight_impl
+
+    return testflight_impl.distribute_uploaded(
+        version, build, dry_run=dry_run, key=key
+    )
+
 
 iap = cyclopts.App(
     name="iap",
@@ -86,19 +303,20 @@ app.command(iap)
 
 
 @iap.command(name="list")
-def iap_list(*, bundle_id: str | None = None, key_path: pathlib.Path | None = None):
+def iap_list(*, bundle_id: str | None = None, key: str | None = None):
     """List the in-app purchases of an app.
 
     Parameters
     ----------
     bundle_id
-        Bundle identifier of the app. Defaults to bundleId in y2.json.
-    key_path
-        App Store Connect API key JSON. Defaults to $Y2_ASC_KEY_PATH.
+        Bundle identifier of the app. Defaults to asc.bundleId in y2.json.
+    key
+        Name of the App Store Connect API key. Defaults to $Y2_ASC_KEY, then to
+        asc.key in y2.json.
     """
-    from . import asc_impl
+    from . import iap_impl
 
-    return asc_impl.iap_list(bundle_id=bundle_id, key_path=key_path)
+    return iap_impl.iap_list(bundle_id=bundle_id, key=key)
 
 
 @iap.command(name="localizations")
@@ -107,7 +325,7 @@ def iap_localizations(
     *,
     bundle_id: str | None = None,
     product_id: str | None = None,
-    key_path: pathlib.Path | None = None,
+    key: str | None = None,
 ):
     """Show the App Store Connect localizations of an in-app purchase.
 
@@ -119,13 +337,14 @@ def iap_localizations(
         Bundle identifier of the app. Overrides the config file.
     product_id
         Product identifier of the in-app purchase. Overrides the config file.
-    key_path
-        App Store Connect API key JSON. Defaults to $Y2_ASC_KEY_PATH.
+    key
+        Name of the App Store Connect API key. Defaults to $Y2_ASC_KEY, then to
+        asc.key in y2.json.
     """
-    from . import asc_impl
+    from . import iap_impl
 
-    return asc_impl.iap_localizations(
-        config=config, bundle_id=bundle_id, product_id=product_id, key_path=key_path
+    return iap_impl.iap_localizations(
+        config=config, bundle_id=bundle_id, product_id=product_id, key=key
     )
 
 
@@ -134,7 +353,7 @@ def iap_sync(
     config: pathlib.Path | None = None,
     *,
     yes: bool = False,
-    key_path: pathlib.Path | None = None,
+    key: str | None = None,
 ):
     """Create and update in-app purchase localizations from a config file.
 
@@ -146,12 +365,13 @@ def iap_sync(
         Config file to use instead of y2.json. See `y2 asc iap template`.
     yes
         Actually send the changes instead of only reporting them.
-    key_path
-        App Store Connect API key JSON. Defaults to $Y2_ASC_KEY_PATH.
+    key
+        Name of the App Store Connect API key. Defaults to $Y2_ASC_KEY, then to
+        asc.key in y2.json.
     """
-    from . import asc_impl
+    from . import iap_impl
 
-    return asc_impl.iap_sync(config=config, yes=yes, key_path=key_path)
+    return iap_impl.iap_sync(config=config, yes=yes, key=key)
 
 
 @iap.command(name="submit")
@@ -161,7 +381,7 @@ def iap_submit(
     bundle_id: str | None = None,
     product_id: str | None = None,
     yes: bool = False,
-    key_path: pathlib.Path | None = None,
+    key: str | None = None,
 ):
     """Submit an in-app purchase for App Store review.
 
@@ -175,17 +395,18 @@ def iap_submit(
         Product identifier of the in-app purchase. Overrides the config file.
     yes
         Actually submit instead of only reporting what would be submitted.
-    key_path
-        App Store Connect API key JSON. Defaults to $Y2_ASC_KEY_PATH.
+    key
+        Name of the App Store Connect API key. Defaults to $Y2_ASC_KEY, then to
+        asc.key in y2.json.
     """
-    from . import asc_impl
+    from . import iap_impl
 
-    return asc_impl.iap_submit(
+    return iap_impl.iap_submit(
         config=config,
         bundle_id=bundle_id,
         product_id=product_id,
         yes=yes,
-        key_path=key_path,
+        key=key,
     )
 
 
@@ -213,9 +434,9 @@ def iap_template(
         Comma or space separated locale codes to scaffold, e.g. "en-US,ja,de-DE".
         Run `y2 asc iap locales` for the accepted codes.
     """
-    from . import asc_impl
+    from . import iap_impl
 
-    return asc_impl.iap_template(
+    return iap_impl.iap_template(
         bundle_id=bundle_id, product_id=product_id, locales=locales
     )
 
@@ -228,6 +449,6 @@ def iap_locales():
     Connect rejects anything else, and a code outside this list gets a warning
     before it is sent.
     """
-    from . import asc_impl
+    from . import iap_impl
 
-    return asc_impl.iap_locales()
+    return iap_impl.iap_locales()

@@ -2,7 +2,7 @@ import json
 import pathlib
 
 from y2 import _settings
-from y2._asc_api import bearer_token, find_app_id, get, patch, post
+from y2._asc_api import api_key, bearer_token, find_app_id, get, patch, post
 from y2._config import console
 
 
@@ -66,11 +66,11 @@ _TEMPLATE_LOCALIZATIONS = {
 }
 
 
-def iap_list(*, bundle_id: str | None, key_path: pathlib.Path | None) -> None:
-    bundle_id = bundle_id or _settings.load().get("bundleId")
+def iap_list(*, bundle_id: str | None, key: str | None) -> None:
+    bundle_id = bundle_id or _settings.load().get("asc", "bundleId")
     if not bundle_id:
-        console.fatal("Missing bundle id. Pass --bundle-id or set bundleId in y2.json.")
-    token = bearer_token(key_path)
+        console.fatal("Missing bundle id. Pass --bundle-id or set asc.bundleId in y2.json.")
+    token = bearer_token(api_key(key))
     app_id = find_app_id(token, bundle_id)
     purchases = get(token, f"/v1/apps/{app_id}/inAppPurchasesV2?limit=200")["data"]
     if not purchases:
@@ -91,10 +91,10 @@ def iap_localizations(
     config: pathlib.Path | None,
     bundle_id: str | None,
     product_id: str | None,
-    key_path: pathlib.Path | None,
+    key: str | None,
 ) -> None:
     bundle_id, product_id, _ = _resolve_target(config, bundle_id, product_id)
-    token = bearer_token(key_path)
+    token = bearer_token(api_key(key))
     purchase = _find_purchase(token, bundle_id, product_id)
     current = _current_localizations(token, purchase["id"])
     console.print(
@@ -112,12 +112,12 @@ def iap_localizations(
 
 
 def iap_sync(
-    *, config: pathlib.Path | None, yes: bool, key_path: pathlib.Path | None
+    *, config: pathlib.Path | None, yes: bool, key: str | None
 ) -> None:
     bundle_id, product_id, localizations = _resolve_target(config, None, None)
     _validate(localizations)
 
-    token = bearer_token(key_path)
+    token = bearer_token(api_key(key))
     purchase = _find_purchase(token, bundle_id, product_id)
     current = _current_localizations(token, purchase["id"])
 
@@ -210,10 +210,10 @@ def iap_submit(
     bundle_id: str | None,
     product_id: str | None,
     yes: bool,
-    key_path: pathlib.Path | None,
+    key: str | None,
 ) -> None:
     bundle_id, product_id, _ = _resolve_target(config, bundle_id, product_id)
-    token = bearer_token(key_path)
+    token = bearer_token(api_key(key))
     purchase = _find_purchase(token, bundle_id, product_id)
     console.print(
         f"[cyan]{product_id}[/cyan] id={purchase['id']} "
@@ -261,13 +261,13 @@ def iap_template(*, bundle_id: str, product_id: str, locales: str | None) -> Non
     print(
         json.dumps(
             {
-                "bundleId": bundle_id,
                 "asc": {
+                    "bundleId": bundle_id,
                     "iap": {
                         "productId": product_id or f"{bundle_id}.premium",
                         "_comment": _TEMPLATE_COMMENT,
                         "localizations": body,
-                    }
+                    },
                 },
             },
             indent=2,
@@ -314,18 +314,13 @@ def _resolve_target(
 ) -> tuple[str, str, dict]:
     if config is None:
         settings = _settings.load()
-        data = {"bundleId": settings.get("bundleId"), **settings.get("asc", "iap", default={})}
     else:
-        data = _settings.read_json(config)
-        if "asc" in data:
-            data = {"bundleId": data.get("bundleId"), **data["asc"].get("iap", {})}
-    bundle_id = bundle_id or data.get("bundleId")
-    product_id = product_id or data.get("productId")
-    localizations = data.get("localizations") or {}
-    if not isinstance(localizations, dict):
-        console.fatal('Config file field "localizations" must be an object.')
+        settings = _settings.Settings(_settings.parse(config), config)
+    bundle_id = bundle_id or settings.get("asc", "bundleId")
+    product_id = product_id or settings.get("asc", "iap", "productId")
+    localizations = settings.get("asc", "iap", "localizations", default={})
     if not bundle_id:
-        console.fatal("Missing bundle id. Pass --bundle-id or set bundleId in y2.json.")
+        console.fatal("Missing bundle id. Pass --bundle-id or set asc.bundleId in y2.json.")
     if not product_id:
         console.fatal(
             "Missing product id. Pass --product-id or set asc.iap.productId in y2.json."

@@ -1,12 +1,11 @@
-import contextlib
 import datetime
 import os
 import pathlib
 import plistlib
 import shutil
 import subprocess
-import tempfile
 import time
+from typing import NamedTuple
 
 from y2 import _asc_api, _settings, xcode_impl
 from y2._config import console, mkdtemp
@@ -22,61 +21,76 @@ _WAIT_SECONDS = 60 * 60
 _PENDING_STATES = ("PROCESSING", "IN_EXPORT_COMPLIANCE_REVIEW")
 
 
-def testflight(
-    *,
-    dry_run: bool,
-    bump: bool,
-    distribute_existing: tuple[str, str] | None,
-    key_path: pathlib.Path | None,
+class _Target(NamedTuple):
+    """Where a build goes, and everything needed to put it there."""
+
+    key: _asc_api.Key
+    app_id: str
+    groups: list[dict]
+    locale: str
+
+
+def _target(settings: _settings.Settings, key: str | None) -> _Target:
+    check_settings(settings)
+    resolved = _asc_api.api_key(key)
+    token = _asc_api.bearer_token(resolved)
+    app_id = _asc_api.find_app_id(token, settings.require("asc", "bundleId"))
+    names = settings.get("asc", "testflight", "groups", default=[])
+    return _Target(
+        key=resolved,
+        app_id=app_id,
+        groups=find_groups(token, app_id, names),
+        locale=settings.get("asc", "testflight", "changelogLocale", default="en-US"),
+    )
+
+
+def distribute_uploaded(
+    version: str, build: str, *, dry_run: bool, key: str | None
 ) -> None:
     settings = _settings.load()
-    check_settings(settings)
-    project_dir = settings.directory
-    locale = settings.get("xcode", "testflight", "changelogLocale", default="en-US")
-
-    # Everything that can be wrong before a long build is checked first.
-    token = _asc_api.bearer_token(key_path)
-    app_id = _asc_api.find_app_id(token, settings.require("bundleId"))
-    groups = find_groups(
-        token, app_id, settings.get("xcode", "testflight", "groups", default=[])
-    )
-    crashlytics = crashlytics_paths(settings)
-
-    if distribute_existing:
-        version, build = distribute_existing
-        text = changelog(settings, version)
-        if dry_run:
-            _report_dry_run(version, build, groups, text)
-            return
-        distribute(
-            key_path, app_id, version, build, groups=groups, text=text, locale=locale
-        )
+    target = _target(settings, key)
+    text = changelog(settings, version)
+    if dry_run:
+        _report_dry_run(version, build, target.groups, text)
         return
+    distribute(target, version, build, text)
+
+
+def upload(
+    *, dry_run: bool, bump: bool, key: str | None, signing_key: str | None
+) -> None:
+    settings = _settings.load()
+    # Everything that can be wrong before a long build is checked first.
+    check_build_settings(settings)
+    signing = signing_arguments(signing_key)
+    crashlytics = crashlytics_paths(settings)
+    target = _target(settings, key)
+    project_dir = settings.directory
 
     work_dir = mkdtemp(prefix="testflight.")
     source_root, source_dir = copy_project(project_dir, work_dir)
-    archive = archive_app(settings, source_dir, work_dir)
+    archive = archive_app(settings, source_dir, work_dir, signing)
     version, build = archive_versions(archive)
     console.print(f"Archived {version} ({build})")
 
     # The archive can outlast a token.
-    token = _asc_api.bearer_token(key_path)
-    if build_exists(token, app_id, version, build):
+    token = _asc_api.bearer_token(target.key)
+    if build_exists(token, target.app_id, version, build):
         console.fatal(
-            f"{version} ({build}) is already on App Store Connect. Run `y2 xcode bump`."
+            f"{version} ({build}) is already on App Store Connect. Run `y2 asc bump`."
         )
     text = changelog(settings, version)
-    ipa = export_ipa(settings, archive, work_dir)
+    ipa = export_ipa(settings, archive, work_dir, signing)
 
     if dry_run:
         console.print(f"Exported {ipa}", markup=False)
-        _report_dry_run(version, build, groups, text)
+        _report_dry_run(version, build, target.groups, text)
         remove_build_files(source_root, work_dir)
         shutil.rmtree(archive, ignore_errors=True)
         _remove_logs(work_dir)
         return
 
-    upload_ipa(ipa, key_path)
+    upload_ipa(ipa, target.key)
     # Right away, so that nothing that fails from here on can lose the dSYMs.
     saved_archive = save_archive(settings, archive)
     if bump:
@@ -86,9 +100,7 @@ def testflight(
     # symbols, and after the upload, so a rejected one leaves none behind.
     if crashlytics:
         upload_symbols(*crashlytics, saved_archive or archive)
-    distribute(
-        key_path, app_id, version, build, groups=groups, text=text, locale=locale
-    )
+    distribute(target, version, build, text)
     if saved_archive:
         shutil.rmtree(work_dir, ignore_errors=True)
 
@@ -96,11 +108,11 @@ def testflight(
 def bump_build(settings: _settings.Settings, uploaded: str) -> None:
     # The build is already uploaded, so nothing here may stop its distribution.
     try:
-        project = settings.get_path("xcode", "project") or next(
+        project = settings.get_path("asc", "project") or next(
             settings.directory.glob("*.xcodeproj"), None
         )
         if project is None:
-            console.warning("No Xcode project to bump, set xcode.project in y2.json.")
+            console.warning("No Xcode project to bump, set asc.project in y2.json.")
             return
         current = xcode_impl.build_version(project)
         if current != uploaded:
@@ -118,7 +130,7 @@ def bump_build(settings: _settings.Settings, uploaded: str) -> None:
 def save_archive(settings: _settings.Settings, archive: pathlib.Path) -> pathlib.Path | None:
     """Move the archive to where Xcode's Organizer lists it."""
     now = datetime.datetime.now()
-    scheme = settings.require("xcode", "scheme")
+    scheme = settings.require("asc", "scheme")
     directory = _ARCHIVES / f"{now:%Y-%m-%d}"
     target = directory / f"{scheme} {now:%Y-%m-%d %H.%M.%S}.xcarchive"
     try:
@@ -144,42 +156,40 @@ def _remove_logs(work_dir: pathlib.Path) -> None:
 
 
 def check_settings(settings: _settings.Settings) -> None:
-    for keys in (("bundleId",), ("xcode", "scheme"), ("xcode", "teamId")):
-        settings.require(*keys)
-    if not (settings.get("xcode", "workspace") or settings.get("xcode", "project")):
-        console.fatal(f"Set xcode.workspace or xcode.project in {settings.path}.")
-    # A wrong path would otherwise only show after the archive.
-    signing_arguments(settings)
-    section = settings.get("xcode", "testflight", default={})
+    """What distributing a build needs."""
+    settings.require("asc", "bundleId")
+    section = settings.get("asc", "testflight", default={})
     if not (section.get("changelog") or section.get("changelogCommand")):
         console.fatal(
-            "Set xcode.testflight.changelog, changelogCommand or both in "
+            "Set asc.testflight.changelog, changelogCommand or both in "
             f"{settings.path}."
         )
-    if section.get("crashlytics"):
+
+
+def check_build_settings(settings: _settings.Settings) -> None:
+    """What making a build needs on top of that."""
+    for keys in (("asc", "scheme"), ("asc", "teamId")):
+        settings.require(*keys)
+    if not (settings.get("asc", "workspace") or settings.get("asc", "project")):
+        console.fatal(f"Set asc.workspace or asc.project in {settings.path}.")
+    if settings.get("asc", "testflight", "crashlytics"):
         for name in ("uploadSymbols", "googleServiceInfo"):
-            settings.require("xcode", "testflight", "crashlytics", name)
+            settings.require("asc", "testflight", "crashlytics", name)
 
 
-def signing_arguments(settings: _settings.Settings) -> list[str]:
+def signing_arguments(name: str | None) -> list[str]:
     """How xcodebuild gets certificates and profiles."""
     arguments = ["-allowProvisioningUpdates"]
-    if not settings.get("xcode", "signingKey"):
+    key = _asc_api.signing_key(name)
+    if key is None:
         return arguments
-    key_id = settings.require("xcode", "signingKey", "keyId")
-    issuer_id = settings.require("xcode", "signingKey", "issuerId")
-    settings.require("xcode", "signingKey", "path")
-    path = settings.get_path("xcode", "signingKey", "path")
-    if not path.is_file():
-        console.fatal(f"Signing key not found: {path}")
     return arguments + [
         "-authenticationKeyPath",
-        # xcodebuild runs in other directories, and accepts only absolute paths.
-        str(path.resolve()),
+        str(key.path),
         "-authenticationKeyID",
-        key_id,
+        key.key_id,
         "-authenticationKeyIssuerID",
-        issuer_id,
+        key.issuer_id,
     ]
 
 
@@ -200,17 +210,20 @@ def copy_project(
 
 
 def archive_app(
-    settings: _settings.Settings, source_dir: pathlib.Path, work_dir: pathlib.Path
+    settings: _settings.Settings,
+    source_dir: pathlib.Path,
+    work_dir: pathlib.Path,
+    signing: list[str],
 ) -> pathlib.Path:
     archive = work_dir / "app.xcarchive"
-    container = "workspace" if settings.get("xcode", "workspace") else "project"
+    container = "workspace" if settings.get("asc", "workspace") else "project"
     console.print("Archiving")
     _xcodebuild(
         [
             f"-{container}",
-            settings.require("xcode", container),
+            settings.require("asc", container),
             "-scheme",
-            settings.require("xcode", "scheme"),
+            settings.require("asc", "scheme"),
             "-destination",
             "generic/platform=iOS",
             "-archivePath",
@@ -219,7 +232,7 @@ def archive_app(
             # `y2 clean` does not reach.
             "-derivedDataPath",
             str(work_dir / "DerivedData"),
-            *signing_arguments(settings),
+            *signing,
             "archive",
         ],
         cwd=source_dir,
@@ -245,7 +258,7 @@ def export_options(settings: _settings.Settings) -> dict:
         "method": "app-store-connect",
         "destination": "export",
         "signingStyle": "automatic",
-        "teamID": settings.require("xcode", "teamId"),
+        "teamID": settings.require("asc", "teamId"),
         "uploadSymbols": True,
         # Otherwise Xcode raises a build number it has seen before, and the
         # uploaded build no longer matches the project.
@@ -254,7 +267,10 @@ def export_options(settings: _settings.Settings) -> dict:
 
 
 def export_ipa(
-    settings: _settings.Settings, archive: pathlib.Path, work_dir: pathlib.Path
+    settings: _settings.Settings,
+    archive: pathlib.Path,
+    work_dir: pathlib.Path,
+    signing: list[str],
 ) -> pathlib.Path:
     options = work_dir / "ExportOptions.plist"
     options.write_bytes(plistlib.dumps(export_options(settings)))
@@ -269,7 +285,7 @@ def export_ipa(
             str(options),
             "-exportPath",
             str(output),
-            *signing_arguments(settings),
+            *signing,
         ],
         cwd=work_dir,
         log=work_dir / "export.log",
@@ -293,36 +309,24 @@ def _xcodebuild(args: list[str], cwd: pathlib.Path, log: pathlib.Path) -> None:
     console.fatal(f"xcodebuild failed. Full log: {log}")
 
 
-@contextlib.contextmanager
-def _private_key_file(private_key: str):
-    """altool only takes the key as a file or an argument, and arguments show in `ps`."""
-    with tempfile.TemporaryDirectory(prefix="y2-key.") as directory:
-        path = pathlib.Path(directory) / "key.p8"
-        path.touch(mode=0o600)
-        path.write_text(private_key, encoding="utf-8")
-        yield path
-
-
-def upload_ipa(ipa: pathlib.Path, key_path: pathlib.Path | None) -> None:
-    key_id, issuer_id, private_key = _asc_api.load_credentials(key_path)
+def upload_ipa(ipa: pathlib.Path, key: _asc_api.Key) -> None:
     console.print("Uploading to App Store Connect")
-    with _private_key_file(private_key) as p8:
-        # Judged by the exit code alone: altool logs "ERROR:" lines on uploads
-        # that succeed. The build appearing later is what confirms the upload.
-        succeeded = _run_quietly(
-            [
-                "xcrun",
-                "altool",
-                "--upload-package",
-                str(ipa),
-                "--api-key",
-                key_id,
-                "--api-issuer",
-                issuer_id,
-                "--p8-file-path",
-                str(p8),
-            ]
-        )
+    # Judged by the exit code alone: altool logs "ERROR:" lines on uploads that
+    # succeed. The build appearing later is what confirms the upload.
+    succeeded = _run_quietly(
+        [
+            "xcrun",
+            "altool",
+            "--upload-package",
+            str(ipa),
+            "--api-key",
+            key.key_id,
+            "--api-issuer",
+            key.issuer_id,
+            "--p8-file-path",
+            str(key.path),
+        ]
+    )
     if not succeeded:
         console.fatal("altool failed. Check App Store Connect before uploading again.")
 
@@ -330,7 +334,7 @@ def upload_ipa(ipa: pathlib.Path, key_path: pathlib.Path | None) -> None:
 def crashlytics_paths(
     settings: _settings.Settings,
 ) -> tuple[pathlib.Path, pathlib.Path] | None:
-    keys = ("xcode", "testflight", "crashlytics")
+    keys = ("asc", "testflight", "crashlytics")
     if not settings.get(*keys):
         return None
     binary = settings.get_path(*keys, "uploadSymbols")
@@ -367,7 +371,7 @@ def _run_quietly(args: list[str]) -> bool:
 
 
 def changelog(settings: _settings.Settings, version: str) -> str:
-    section = settings.get("xcode", "testflight", default={})
+    section = settings.get("asc", "testflight", default={})
     command = section.get("changelogCommand")
     if command:
         env = os.environ.copy()
@@ -438,13 +442,13 @@ def ready_build(
 
 
 def wait_for_build(
-    key_path: pathlib.Path | None, app_id: str, version: str, build: str
+    key: _asc_api.Key, app_id: str, version: str, build: str
 ) -> tuple[dict, str]:
     console.print(f"Waiting for {version} ({build}) to finish processing")
     deadline = time.monotonic() + _WAIT_SECONDS
     while True:
         # Tokens last 15 minutes and processing can take longer.
-        token = _asc_api.bearer_token(key_path)
+        token = _asc_api.bearer_token(key)
         try:
             ready = ready_build(token, app_id, version, build)
             if ready:
@@ -458,22 +462,13 @@ def wait_for_build(
         time.sleep(_POLL_SECONDS)
 
 
-def distribute(
-    key_path: pathlib.Path | None,
-    app_id: str,
-    version: str,
-    build: str,
-    *,
-    groups: list[dict],
-    text: str,
-    locale: str,
-) -> None:
+def distribute(target: _Target, version: str, build: str, text: str) -> None:
     try:
-        entry, external = wait_for_build(key_path, app_id, version, build)
-        token = _asc_api.bearer_token(key_path)
-        set_changelog(token, entry["id"], locale, text)
-        console.print(f"Set the {locale} changelog")
-        add_to_groups(token, entry["id"], external, groups)
+        entry, external = wait_for_build(target.key, target.app_id, version, build)
+        token = _asc_api.bearer_token(target.key)
+        set_changelog(token, entry["id"], target.locale, text)
+        console.print(f"Set the {target.locale} changelog")
+        add_to_groups(token, entry["id"], external, target.groups)
     except (SystemExit, KeyboardInterrupt):
         console.print(
             f"To pick up from here:\n  {_resume_command(version, build)}", markup=False
@@ -555,7 +550,7 @@ def add_to_groups(
 
 
 def _resume_command(version: str, build: str) -> str:
-    return f"y2 xcode testflight --distribute {version} {build}"
+    return f"y2 asc testflight distribute {version} {build}"
 
 
 def _report_dry_run(version: str, build: str, groups: list[dict], text: str) -> None:

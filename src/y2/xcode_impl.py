@@ -17,7 +17,7 @@ def bump(
     store_version_bump_year: bool = False,
     commit: bool = False,
 ):
-    xcode_project = xcode_project or _settings.load().get_path("xcode", "project")
+    xcode_project = xcode_project or _settings.load().get_path("asc", "project")
     if xcode_project:
         pbxproj = xcode_project / _PBXPROJ
     else:
