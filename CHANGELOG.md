@@ -2,7 +2,13 @@
 
 ## [Unreleased]
 
-Nothing noticeable unreleased.
+This release is not backwards compatible.
+
+- The `y2 xcode` commands are now part of `y2 asc`: `y2 asc bump` and `y2 asc build-and-upload`.
+- `y2 xcode testflight` is now `y2 asc testflight upload`, and its `--distribute` option is `y2 asc testflight distribute`, which no longer needs the settings for building.
+- In `y2.json`, `bundleId` and everything in `xcode` moved into `asc`.
+- App Store Connect keys are `.p8` files with names, defined once per machine in `~/.config/y2/config.json`. `asc.key` and `asc.signingKey`, `$Y2_ASC_KEY` and `$Y2_ASC_SIGNING_KEY`, or `--key` and `--signing-key` name the one to use.
+- Removed `--key-path`, `asc.keyPath`, the previous `$Y2_ASC_*` environment variables, and in-app purchase files that are not a `y2.json`.
 
 ## v2026.4
 

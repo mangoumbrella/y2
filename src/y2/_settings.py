@@ -1,10 +1,12 @@
 """Settings from y2.json, the one config file every command shares.
 
-Sections mirror the command tree. Flags that approve something, such as --yes, are
+A second file, ~/.config/y2/config.json, holds what belongs to a machine rather than to
+a repository. Sections of both follow the top-level commands. Flags that approve something, such as --yes, are
 deliberately absent: a file must not be able to send anything by itself.
 """
 
 import json
+import os
 import pathlib
 from typing import Any
 
@@ -32,10 +34,22 @@ _CHECKS = {
 }
 
 _SCHEMA = {
-    "bundleId": _STRING,
     "asc": {
-        "keyPath": _STRING,
+        "bundleId": _STRING,
+        "teamId": _STRING,
+        "key": _STRING,
+        "signingKey": _STRING,
+        "project": _STRING,
+        "workspace": _STRING,
+        "scheme": _STRING,
         "iap": {"productId": _STRING, "localizations": _OBJECT},
+        "testflight": {
+            "groups": _STRINGS,
+            "changelog": _STRING,
+            "changelogCommand": _STRINGS,
+            "changelogLocale": _STRING,
+            "crashlytics": {"uploadSymbols": _STRING, "googleServiceInfo": _STRING},
+        },
     },
     "gh": {"cleanup": {"baseBranch": _STRING}},
     "hig": {
@@ -45,21 +59,10 @@ _SCHEMA = {
             "websiteLoadingWaitSeconds": _NUMBER,
         }
     },
-    "xcode": {
-        "project": _STRING,
-        "workspace": _STRING,
-        "scheme": _STRING,
-        "teamId": _STRING,
-        "signingKey": {"keyId": _STRING, "issuerId": _STRING, "path": _STRING},
-        "testflight": {
-            "groups": _STRINGS,
-            "changelog": _STRING,
-            "changelogCommand": _STRINGS,
-            "changelogLocale": _STRING,
-            "crashlytics": {"uploadSymbols": _STRING, "googleServiceInfo": _STRING},
-        },
-    },
 }
+
+# The user picks the names in asc.keys, so _asc_api checks what they hold.
+_USER_SCHEMA = {"asc": {"keys": _OBJECT}}
 
 
 class Settings:
@@ -99,9 +102,23 @@ def load() -> Settings:
     return Settings(parse(path), path)
 
 
-def parse(path: pathlib.Path) -> dict:
+def user_path() -> pathlib.Path:
+    root = os.environ.get("XDG_CONFIG_HOME")
+    base = pathlib.Path(root) if root else pathlib.Path.home() / ".config"
+    return base / "y2" / "config.json"
+
+
+def load_user() -> Settings:
+    """The settings of this machine."""
+    path = user_path()
+    if not path.exists():
+        return Settings({}, None)
+    return Settings(parse(path, _USER_SCHEMA), path)
+
+
+def parse(path: pathlib.Path, schema: dict = _SCHEMA) -> dict:
     data = read_json(path)
-    problems = _problems(data, _SCHEMA, "")
+    problems = _problems(data, schema, "")
     if problems:
         console.fatal(f"Problems in {path}:\n  " + "\n  ".join(problems))
     return data

@@ -1,7 +1,7 @@
 import cyclopts
 
 import y2
-from y2 import asc, clean, gh, hig, pv, xcode
+from y2 import asc, clean, gh, hig, pv
 
 app = cyclopts.App(
     name="y2",
@@ -11,7 +11,6 @@ app = cyclopts.App(
 app.command(asc.app)
 app.command(gh.app)
 app.command(hig.app)
-app.command(xcode.app)
 app.command(clean.clean)
 app.command(pv.pv)
 
