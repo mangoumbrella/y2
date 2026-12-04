@@ -2,7 +2,8 @@
 
 ## [Unreleased]
 
-Nothing noticeable unreleased.
+- `y2 asc testflight` can put macOS apps on TestFlight, with `--platform macos`.
+- `y2 asc testflight` stops before building if the app on App Store Connect does not have the platform.
 
 ## v2026.5
 

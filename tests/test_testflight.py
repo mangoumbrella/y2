@@ -9,6 +9,8 @@ import pytest
 from y2 import _asc_api, _settings, testflight_impl as tf
 
 KEY = _asc_api.Key("KID", "ISS", pathlib.Path("key.p8"))
+IOS, MACOS = tf.PLATFORMS["ios"], tf.PLATFORMS["macos"]
+TARGET = tf._Target(KEY, IOS, "app", [], "en-US")
 
 BASE = {
     "asc": {
@@ -121,6 +123,55 @@ def test_signs_with_the_account_in_xcode_by_default(monkeypatch):
     assert tf.signing_arguments(None) == ["-allowProvisioningUpdates"]
 
 
+@pytest.mark.parametrize(
+    "platform, destination, package",
+    [(IOS, "generic/platform=iOS", "ipa"), (MACOS, "generic/platform=macOS", "pkg")],
+)
+def test_builds_for_the_platform(tmp_path, monkeypatch, platform, destination, package):
+    seen = []
+    monkeypatch.setattr(tf, "_xcodebuild", lambda args, cwd, log: seen.append(args))
+    (tmp_path / "export").mkdir()
+    for name in ("App.ipa", "App.pkg"):
+        (tmp_path / "export" / name).touch()
+    found = settings(tmp_path)
+    archive = tf.archive_app(found, platform, tmp_path, tmp_path, [])
+    exported = tf.export_package(found, platform, archive, tmp_path, [])
+    assert seen[0][seen[0].index("-destination") + 1] == destination
+    assert exported.name == f"App.{package}"
+
+
+@pytest.mark.parametrize("platform, name", [(IOS, "IOS"), (MACOS, "MAC_OS")])
+def test_looks_for_builds_of_the_platform(monkeypatch, platform, name):
+    paths = []
+    monkeypatch.setattr(
+        _asc_api, "get", lambda token, path: paths.append(path) or {"data": [1]}
+    )
+    tf.build_exists("t", TARGET._replace(platform=platform), "2026.1", "1")
+    tf.check_platform("t", "app", platform)
+    assert f"filter[preReleaseVersion.platform]={name}&" in paths[0]
+    assert f"filter[platform]={name}&" in paths[1]
+
+
+def test_missing_platform_stops(monkeypatch):
+    monkeypatch.setattr(_asc_api, "get", lambda token, path: {"data": []})
+    with pytest.raises(SystemExit):
+        tf.check_platform("t", "app", MACOS)
+
+
+def test_missing_platform_stops_before_the_build(run, monkeypatch):
+    monkeypatch.setattr(tf, "check_platform", fail)
+    monkeypatch.setattr(tf, "archive_app", lambda *args: pytest.fail())
+    with pytest.raises(SystemExit):
+        run()
+
+
+@pytest.mark.parametrize(
+    "platform, end", [(IOS, "1 2"), (MACOS, "1 2 --platform macos")]
+)
+def test_resuming_keeps_the_platform(platform, end):
+    assert tf._resume_command(platform, "1", "2").endswith(f"distribute {end}")
+
+
 def test_signing_key_is_used_to_archive_and_export(tmp_path, monkeypatch):
     seen = []
 
@@ -134,8 +185,8 @@ def test_signing_key_is_used_to_archive_and_export(tmp_path, monkeypatch):
     monkeypatch.setattr(tf, "_xcodebuild", xcodebuild)
     found = settings(tmp_path)
     signing = tf.signing_arguments("admin")
-    tf.archive_app(found, tmp_path, tmp_path, signing)
-    tf.export_ipa(found, tmp_path / "app.xcarchive", tmp_path, signing)
+    tf.archive_app(found, IOS, tmp_path, tmp_path, signing)
+    tf.export_package(found, IOS, tmp_path / "app.xcarchive", tmp_path, signing)
     assert len(seen) == 2
     for args in seen:
         at = args.index("-authenticationKeyPath")
@@ -165,9 +216,9 @@ def test_distribute_needs_no_build_settings(run, tmp_path, monkeypatch):
     monkeypatch.setattr(_settings, "load", lambda: found)
     distributed = []
     monkeypatch.setattr(tf, "distribute", lambda target, *a: distributed.append(a))
-    tf.distribute_uploaded("2026.1", "1", dry_run=False, key=None)
+    tf.distribute_uploaded("2026.1", "1", platform="ios", dry_run=False, key=None)
     assert distributed == [("2026.1", "1", "Version 2026.1.")]
-    tf.distribute_uploaded("2026.1", "1", dry_run=True, key=None)
+    tf.distribute_uploaded("2026.1", "1", platform="ios", dry_run=True, key=None)
     assert len(distributed) == 1
 
 
@@ -177,7 +228,7 @@ def test_distribute_sends_to_the_target(monkeypatch, no_wait):
     monkeypatch.setattr(tf, "set_changelog", lambda *a: sent.append(a))
     monkeypatch.setattr(tf, "add_to_groups", lambda *a: sent.append(a))
     groups = [group("Beta")]
-    tf.distribute(tf._Target(KEY, "app", groups, "fr-FR"), "2026.1", "1", "notes")
+    tf.distribute(tf._Target(KEY, IOS, "app", groups, "fr-FR"), "2026.1", "1", "notes")
     assert sent == [
         ("token", "b1", "fr-FR", "notes"),
         ("token", "b1", "BETA_APPROVED", groups),
@@ -214,7 +265,7 @@ def test_upload_ignores_error_lines_when_altool_succeeds(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(args, 0, stdout="ERROR: resume file")
 
     monkeypatch.setattr(tf.subprocess, "run", run)
-    tf.upload_ipa(tmp_path / "App.ipa", KEY)
+    tf.upload_package(tmp_path / "App.ipa", KEY)
     assert seen[seen.index("--p8-file-path") + 1] == str(KEY.path)
     assert seen[seen.index("--api-key") + 1] == "KID"
 
@@ -226,7 +277,7 @@ def test_upload_stops_when_altool_fails(tmp_path, monkeypatch):
         lambda args, **kw: subprocess.CompletedProcess(args, 1, stdout="bad [tag]"),
     )
     with pytest.raises(SystemExit):
-        tf.upload_ipa(tmp_path / "App.ipa", KEY)
+        tf.upload_package(tmp_path / "App.ipa", KEY)
 
 
 def test_wait_survives_missing_processing_and_server_errors(monkeypatch, no_wait):
@@ -240,7 +291,7 @@ def test_wait_survives_missing_processing_and_server_errors(monkeypatch, no_wait
         build("VALID"),
         detail("READY_FOR_BETA_SUBMISSION"),
     )
-    entry, state = tf.wait_for_build(KEY, "app", "2026.1", "1")
+    entry, state = tf.wait_for_build(TARGET, "2026.1", "1")
     assert (entry["id"], state) == ("b1", "READY_FOR_BETA_SUBMISSION")
     assert left == []
 
@@ -252,14 +303,14 @@ def test_wait_survives_missing_processing_and_server_errors(monkeypatch, no_wait
 def test_wait_stops(monkeypatch, no_wait, response):
     responses(monkeypatch, response)
     with pytest.raises(SystemExit):
-        tf.wait_for_build(KEY, "app", "2026.1", "1")
+        tf.wait_for_build(TARGET, "2026.1", "1")
 
 
 def test_wait_times_out(monkeypatch, no_wait):
     monkeypatch.setattr(tf, "_WAIT_SECONDS", 0)
     responses(monkeypatch, {"data": []})
     with pytest.raises(SystemExit):
-        tf.wait_for_build(KEY, "app", "2026.1", "1")
+        tf.wait_for_build(TARGET, "2026.1", "1")
 
 
 def test_external_group_is_submitted_for_review_first(calls):
@@ -319,15 +370,34 @@ def test_options_reach_the_commands(monkeypatch):
     monkeypatch.setattr(tf, "distribute_uploaded", record)
     for command in (
         "upload",
-        "upload --dry-run --no-bump --key a --signing-key b",
-        "distribute 2026.5 658 --dry-run --key a",
+        "upload --dry-run --no-bump --key a --signing-key b --platform macos",
+        "distribute 2026.5 658 --dry-run --key a --platform macos",
+        "upload --platform amiga",
     ):
         with contextlib.suppress(SystemExit):
             app(f"asc testflight {command}")
     assert seen == [
-        ((), {"dry_run": False, "bump": True, "key": None, "signing_key": None}),
-        ((), {"dry_run": True, "bump": False, "key": "a", "signing_key": "b"}),
-        (("2026.5", "658"), {"dry_run": True, "key": "a"}),
+        (
+            (),
+            {
+                "platform": "ios",
+                "dry_run": False,
+                "bump": True,
+                "key": None,
+                "signing_key": None,
+            },
+        ),
+        (
+            (),
+            {
+                "platform": "macos",
+                "dry_run": True,
+                "bump": False,
+                "key": "a",
+                "signing_key": "b",
+            },
+        ),
+        (("2026.5", "658"), {"platform": "macos", "dry_run": True, "key": "a"}),
     ]
 
 
@@ -341,9 +411,10 @@ def run(tmp_path, monkeypatch, no_wait):
     monkeypatch.setattr(tf, "mkdtemp", lambda prefix: work)
     monkeypatch.setattr(_asc_api, "api_key", lambda name: KEY)
     monkeypatch.setattr(_asc_api, "find_app_id", lambda token, bundle_id: "app")
+    monkeypatch.setattr(tf, "check_platform", lambda *args: None)
     monkeypatch.setattr(tf, "build_exists", lambda *args: False)
     monkeypatch.setattr(tf, "archive_versions", lambda archive: ("2026.1", "1"))
-    monkeypatch.setattr(tf, "upload_ipa", lambda *args: None)
+    monkeypatch.setattr(tf, "upload_package", lambda *args: None)
     monkeypatch.setattr(tf, "distribute", lambda *args, **kwargs: None)
 
     def copy_project(project_dir, work_dir):
@@ -351,23 +422,29 @@ def run(tmp_path, monkeypatch, no_wait):
         copy.mkdir()
         return copy, copy
 
-    def archive_app(settings, source_dir, work_dir, signing):
+    def archive_app(settings, platform, source_dir, work_dir, signing):
         (work_dir / "app.xcarchive" / "dSYMs").mkdir(parents=True)
         (work_dir / "DerivedData").mkdir()
         (work_dir / "archive.log").touch()
         return work_dir / "app.xcarchive"
 
-    def export_ipa(settings, archive, work_dir, signing):
+    def export_package(settings, platform, archive, work_dir, signing):
         (work_dir / "export").mkdir()
         (work_dir / "export" / "App.ipa").touch()
         return work_dir / "export" / "App.ipa"
 
     monkeypatch.setattr(tf, "copy_project", copy_project)
     monkeypatch.setattr(tf, "archive_app", archive_app)
-    monkeypatch.setattr(tf, "export_ipa", export_ipa)
+    monkeypatch.setattr(tf, "export_package", export_package)
 
     def go(dry_run=False, bump=True, signing_key=None):
-        tf.upload(dry_run=dry_run, bump=bump, key=None, signing_key=signing_key)
+        tf.upload(
+            platform="ios",
+            dry_run=dry_run,
+            bump=bump,
+            key=None,
+            signing_key=signing_key,
+        )
 
     pbxproj = tmp_path / "App.xcodeproj" / "project.pbxproj"
     pbxproj.parent.mkdir()
@@ -398,7 +475,7 @@ def test_failed_distribution_keeps_the_archive_ipa_and_logs(run, monkeypatch):
 
 
 def test_failed_upload_keeps_everything(run, monkeypatch):
-    monkeypatch.setattr(tf, "upload_ipa", fail)
+    monkeypatch.setattr(tf, "upload_package", fail)
     with pytest.raises(SystemExit):
         run()
     assert run.saved() == []
@@ -436,7 +513,7 @@ def test_no_bump(run, options):
 
 
 def test_failed_upload_does_not_bump(run, monkeypatch):
-    monkeypatch.setattr(tf, "upload_ipa", fail)
+    monkeypatch.setattr(tf, "upload_package", fail)
     with pytest.raises(SystemExit):
         run()
     assert "VERSION_BUILD = 1;" in run.pbxproj.read_text()
