@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `y2 asc testflight` can set the changelog in several languages: `asc.testflight.changelog` can be an object keyed by locale, and `changelogCommand` can use `{locale}`.
 - `y2 asc testflight` can put macOS apps on TestFlight, with `--platform macos`.
 - `y2 asc testflight` stops before building if the app on App Store Connect does not have the platform.
 

@@ -7,7 +7,7 @@ import subprocess
 import time
 from typing import NamedTuple
 
-from y2 import _asc_api, _settings, xcode_impl
+from y2 import _asc_api, _settings, iap_impl, xcode_impl
 from y2._config import console, mkdtemp
 
 
@@ -48,7 +48,6 @@ class _Target(NamedTuple):
     platform: Platform
     app_id: str
     groups: list[dict]
-    locale: str
 
 
 def _target(
@@ -65,7 +64,6 @@ def _target(
         platform=platform,
         app_id=app_id,
         groups=find_groups(token, app_id, names),
-        locale=settings.get("asc", "testflight", "changelogLocale", default="en-US"),
     )
 
 
@@ -74,11 +72,11 @@ def distribute_uploaded(
 ) -> None:
     settings = _settings.load()
     target = _target(settings, PLATFORMS[platform], key)
-    text = changelog(settings, version)
+    texts = changelogs(settings, version)
     if dry_run:
-        _report_dry_run(version, build, target.groups, text)
+        _report_dry_run(version, build, target.groups, texts)
         return
-    distribute(target, version, build, text)
+    distribute(target, version, build, texts)
 
 
 def upload(
@@ -109,12 +107,12 @@ def upload(
         console.fatal(
             f"{version} ({build}) is already on App Store Connect. Run `y2 asc bump`."
         )
-    text = changelog(settings, version)
+    texts = changelogs(settings, version)
     package = export_package(settings, target.platform, archive, work_dir, signing)
 
     if dry_run:
         console.print(f"Exported {package}", markup=False)
-        _report_dry_run(version, build, target.groups, text)
+        _report_dry_run(version, build, target.groups, texts)
         remove_build_files(source_root, work_dir)
         shutil.rmtree(archive, ignore_errors=True)
         _remove_logs(work_dir)
@@ -130,7 +128,7 @@ def upload(
     # symbols, and after the upload, so a rejected one leaves none behind.
     if crashlytics:
         upload_symbols(*crashlytics, target.platform, saved_archive or archive)
-    distribute(target, version, build, text)
+    distribute(target, version, build, texts)
     if saved_archive:
         shutil.rmtree(work_dir, ignore_errors=True)
 
@@ -194,6 +192,31 @@ def check_settings(settings: _settings.Settings) -> None:
             "Set asc.testflight.changelog, changelogCommand or both in "
             f"{settings.path}."
         )
+    check_changelog(section, changelog_fallbacks(settings))
+
+
+def check_changelog(section: dict, fallbacks: dict[str, str]) -> None:
+    """What would otherwise only show after the build, or reach testers."""
+    for locale in fallbacks:
+        if locale not in iap_impl.KNOWN_LOCALES:
+            console.warning(f"{locale}: not a known App Store locale, sending anyway.")
+    if not isinstance(section.get("changelog"), dict):
+        return
+    if not fallbacks:
+        console.fatal("asc.testflight.changelog has no locales.")
+    if "changelogLocale" in section:
+        console.fatal(
+            "Remove asc.testflight.changelogLocale, the changelog has its own locales."
+        )
+    command = section.get("changelogCommand")
+    if command and not any("{locale}" in part for part in command):
+        console.fatal(
+            "Use {locale} in asc.testflight.changelogCommand, or every locale gets "
+            "the same changelog."
+        )
+    empty = [locale for locale, text in fallbacks.items() if not text.strip()]
+    if empty and not command:
+        console.fatal(f"asc.testflight.changelog is empty for {', '.join(empty)}.")
 
 
 def check_build_settings(settings: _settings.Settings) -> None:
@@ -409,14 +432,35 @@ def _run_quietly(args: list[str]) -> bool:
     return result.returncode == 0
 
 
-def changelog(settings: _settings.Settings, version: str) -> str:
+def changelog_fallbacks(settings: _settings.Settings) -> dict[str, str]:
+    """The changelog in y2.json by locale, with every locale the build gets."""
     section = settings.get("asc", "testflight", default={})
-    command = section.get("changelogCommand")
+    value = section.get("changelog", "")
+    if isinstance(value, str):
+        return {section.get("changelogLocale", "en-US"): value}
+    return {locale: text for locale, text in value.items() if locale != "_comment"}
+
+
+def changelogs(settings: _settings.Settings, version: str) -> dict[str, str]:
+    """The text of the changelog by locale."""
+    return {
+        locale: _changelog(settings, version, locale, fallback)
+        for locale, fallback in changelog_fallbacks(settings).items()
+    }
+
+
+def _changelog(
+    settings: _settings.Settings, version: str, locale: str, fallback: str
+) -> str:
+    command = settings.get("asc", "testflight", "changelogCommand")
     if command:
         env = os.environ.copy()
         env["LC_ALL"] = env["LANG"] = "en_US.UTF-8"
         result = subprocess.run(
-            [part.replace("{version}", version) for part in command],
+            [
+                part.replace("{version}", version).replace("{locale}", locale)
+                for part in command
+            ],
             cwd=settings.directory,
             env=env,
             stdout=subprocess.PIPE,
@@ -424,12 +468,16 @@ def changelog(settings: _settings.Settings, version: str) -> str:
             encoding="utf-8",
         )
         if result.returncode != 0:
-            console.fatal(f"changelogCommand exited with {result.returncode}.")
+            console.fatal(
+                f"changelogCommand exited with {result.returncode} for {locale}."
+            )
         if result.stdout.strip():
             return result.stdout.strip()
-    text = section.get("changelog", "").replace("{version}", version).strip()
+    text = fallback.replace("{version}", version).strip()
     if not text:
-        console.fatal("changelogCommand printed nothing and there is no changelog.")
+        console.fatal(
+            f"changelogCommand printed nothing for {locale} and there is no changelog."
+        )
     return text
 
 
@@ -508,12 +556,15 @@ def wait_for_build(target: _Target, version: str, build: str) -> tuple[dict, str
         time.sleep(_POLL_SECONDS)
 
 
-def distribute(target: _Target, version: str, build: str, text: str) -> None:
+def distribute(
+    target: _Target, version: str, build: str, texts: dict[str, str]
+) -> None:
     try:
         entry, external = wait_for_build(target, version, build)
         token = _asc_api.bearer_token(target.key)
-        set_changelog(token, entry["id"], target.locale, text)
-        console.print(f"Set the {target.locale} changelog")
+        for locale, text in texts.items():
+            set_changelog(token, entry["id"], locale, text)
+            console.print(f"Set the {locale} changelog")
         add_to_groups(token, entry["id"], external, target.groups)
     except (SystemExit, KeyboardInterrupt):
         command = _resume_command(target.platform, version, build)
@@ -599,10 +650,14 @@ def _resume_command(platform: Platform, version: str, build: str) -> str:
     return f"y2 asc testflight distribute {version} {build}{option}"
 
 
-def _report_dry_run(version: str, build: str, groups: list[dict], text: str) -> None:
+def _report_dry_run(
+    version: str, build: str, groups: list[dict], texts: dict[str, str]
+) -> None:
     names = ", ".join(g["attributes"]["name"] for g in groups) or "(none)"
     console.print(
         f"Dry run, nothing was sent.\nBuild: {version} ({build})\n"
-        f"Groups: {names}\nChangelog:\n{text}",
+        f"Groups: {names}",
         markup=False,
     )
+    for locale, text in texts.items():
+        console.print(f"Changelog ({locale}):\n{text}", markup=False)

@@ -57,6 +57,8 @@ def test_search_stops_at_the_repository(repo):
         {"asc": {"iap": {"yes": True}}},
         {"asc": {"bump": {"commit": True}}},
         {"asc": {"testflight": {"dryRun": False}}},
+        {"asc": {"testflight": {"changelog": ["notes"]}}},
+        {"asc": {"testflight": {"changelog": {"en-US": 1}}}},
         [],
     ],
 )

@@ -10,7 +10,7 @@ from y2 import _asc_api, _settings, testflight_impl as tf
 
 KEY = _asc_api.Key("KID", "ISS", pathlib.Path("key.p8"))
 IOS, MACOS = tf.PLATFORMS["ios"], tf.PLATFORMS["macos"]
-TARGET = tf._Target(KEY, IOS, "app", [], "en-US")
+TARGET = tf._Target(KEY, IOS, "app", [])
 
 BASE = {
     "asc": {
@@ -217,7 +217,7 @@ def test_distribute_needs_no_build_settings(run, tmp_path, monkeypatch):
     distributed = []
     monkeypatch.setattr(tf, "distribute", lambda target, *a: distributed.append(a))
     tf.distribute_uploaded("2026.1", "1", platform="ios", dry_run=False, key=None)
-    assert distributed == [("2026.1", "1", "Version 2026.1.")]
+    assert distributed == [("2026.1", "1", {"en-US": "Version 2026.1."})]
     tf.distribute_uploaded("2026.1", "1", platform="ios", dry_run=True, key=None)
     assert len(distributed) == 1
 
@@ -228,29 +228,88 @@ def test_distribute_sends_to_the_target(monkeypatch, no_wait):
     monkeypatch.setattr(tf, "set_changelog", lambda *a: sent.append(a))
     monkeypatch.setattr(tf, "add_to_groups", lambda *a: sent.append(a))
     groups = [group("Beta")]
-    tf.distribute(tf._Target(KEY, IOS, "app", groups, "fr-FR"), "2026.1", "1", "notes")
+    texts = {"en-US": "notes", "fr-FR": "nouveautés"}
+    tf.distribute(tf._Target(KEY, IOS, "app", groups), "2026.1", "1", texts)
     assert sent == [
-        ("token", "b1", "fr-FR", "notes"),
+        ("token", "b1", "en-US", "notes"),
+        ("token", "b1", "fr-FR", "nouveautés"),
         ("token", "b1", "BETA_APPROVED", groups),
     ]
 
 
 def test_changelog_prefers_command_output(tmp_path):
     command = [sys.executable, "-c", "print('notes for {version}')"]
-    found = tf.changelog(settings(tmp_path, changelogCommand=command), "2026.1")
-    assert found == "notes for 2026.1"
+    found = tf.changelogs(settings(tmp_path, changelogCommand=command), "2026.1")
+    assert found == {"en-US": "notes for 2026.1"}
 
 
 def test_changelog_falls_back_when_command_prints_nothing(tmp_path):
     command = [sys.executable, "-c", ""]
-    found = tf.changelog(settings(tmp_path, changelogCommand=command), "2026.1")
-    assert found == "Version 2026.1."
+    found = tf.changelogs(settings(tmp_path, changelogCommand=command), "2026.1")
+    assert found == {"en-US": "Version 2026.1."}
 
 
 def test_changelog_stops_when_command_fails(tmp_path):
     command = [sys.executable, "-c", "raise SystemExit(3)"]
     with pytest.raises(SystemExit):
-        tf.changelog(settings(tmp_path, changelogCommand=command), "2026.1")
+        tf.changelogs(settings(tmp_path, changelogCommand=command), "2026.1")
+
+
+LOCALIZED = {"en-US": "Version {version}.", "fr-FR": "Édition {version}."}
+
+
+def test_changelog_by_locale(tmp_path):
+    found = settings(tmp_path, changelog={"_comment": "x", **LOCALIZED})
+    tf.check_settings(found)
+    assert tf.changelogs(found, "2026.1") == {
+        "en-US": "Version 2026.1.",
+        "fr-FR": "Édition 2026.1.",
+    }
+
+
+def test_changelog_command_runs_for_each_locale(tmp_path):
+    code = "import sys; sys.argv[1] == 'en-US' and print('notes', *sys.argv[1:])"
+    command = [sys.executable, "-c", code, "{locale}", "{version}"]
+    found = settings(tmp_path, changelog=LOCALIZED, changelogCommand=command)
+    tf.check_settings(found)
+    assert tf.changelogs(found, "2026.1") == {
+        "en-US": "notes en-US 2026.1",
+        "fr-FR": "Édition 2026.1.",
+    }
+
+
+def test_changelog_locale_without_a_changelog(tmp_path):
+    command = [sys.executable, "-c", "print('{locale}')"]
+    found = settings(
+        tmp_path,
+        drop=[("asc", "testflight", "changelog")],
+        changelogCommand=command,
+        changelogLocale="fr-FR",
+    )
+    tf.check_settings(found)
+    assert tf.changelogs(found, "2026.1") == {"fr-FR": "fr-FR"}
+
+
+@pytest.mark.parametrize(
+    "found",
+    [
+        {"changelog": {}},
+        {"changelog": {"_comment": "x"}},
+        {"changelog": {"en-US": "notes", "fr-FR": " "}},
+        {"changelog": LOCALIZED, "changelogLocale": "en-US"},
+        {"changelog": LOCALIZED, "changelogCommand": ["./notes.sh", "{version}"]},
+    ],
+)
+def test_changelog_by_locale_rejects(found):
+    with pytest.raises(SystemExit):
+        tf.check_settings(settings(**found))
+
+
+def test_unknown_changelog_locale_warns(monkeypatch):
+    warned = []
+    monkeypatch.setattr(tf.console, "warning", warned.append)
+    tf.check_settings(settings(changelog={"en-US": "a", "fr": "b"}))
+    assert len(warned) == 1 and warned[0].startswith("fr:")
 
 
 def test_export_never_renumbers():
