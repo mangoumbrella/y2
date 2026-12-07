@@ -53,7 +53,7 @@ _LOCALES = {
     "zh-Hans": "Chinese (Simplified)",
     "zh-Hant": "Chinese (Traditional)",
 }
-_KNOWN_LOCALES = frozenset(_LOCALES)
+KNOWN_LOCALES = frozenset(_LOCALES)
 
 _TEMPLATE_COMMENT = (
     f"name is at most {_NAME_LIMIT} characters, description at most "
@@ -245,7 +245,7 @@ def iap_submit(
 def iap_template(*, bundle_id: str, product_id: str, locales: str | None) -> None:
     if locales:
         wanted = [code.strip() for code in locales.replace(",", " ").split()]
-        unknown = [code for code in wanted if code not in _KNOWN_LOCALES]
+        unknown = [code for code in wanted if code not in KNOWN_LOCALES]
         if unknown:
             console.fatal(
                 f"Not App Store locale codes: {', '.join(unknown)}\n"
@@ -333,7 +333,7 @@ def _validate(localizations: dict) -> None:
         console.fatal('There are no localizations to sync. Set asc.iap.localizations in y2.json.')
     problems = []
     for locale, copy in sorted(localizations.items()):
-        if locale not in _KNOWN_LOCALES:
+        if locale not in KNOWN_LOCALES:
             console.warning(f"{locale}: not a known App Store locale, sending anyway.")
         if not isinstance(copy, dict):
             problems.append(f"{locale}: entry must be an object")

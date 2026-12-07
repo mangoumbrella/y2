@@ -200,6 +200,18 @@ What each setting means:
     changelogLocale   optional, defaults to en-US
     crashlytics       optional, uploads the symbols to Firebase Crashlytics
 
+For a changelog in several languages, key it by locale instead of setting a
+changelogLocale. `y2 asc iap locales` prints the codes:
+
+    "changelog": {
+      "en-US":   "Version {version}.",
+      "zh-Hans": "版本 {version}。"
+    },
+    "changelogCommand": ["./notes.sh", "{version}", "{locale}"]
+
+The changelogCommand is still optional, and runs once for each of the locales.
+Only those are set, so a language left out keeps what App Store Connect has.
+
 The build number is uploaded as it is in the project, and the project is bumped
 once the upload succeeds. Pass --no-bump to leave it alone. To finish a build
 that was uploaded but not distributed, which needs none of the settings for

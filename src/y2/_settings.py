@@ -20,6 +20,7 @@ _OBJECT = "an object"
 _NUMBER = "a number"
 _INTEGER = "an integer"
 _STRING = "a string"
+_LOCALIZED = "a string, or an object of strings keyed by locale"
 
 _CHECKS = {
     _STRING: lambda value: isinstance(value, str),
@@ -27,6 +28,11 @@ _CHECKS = {
         isinstance(value, list) and all(isinstance(item, str) for item in value)
     ),
     _OBJECT: lambda value: isinstance(value, dict),
+    _LOCALIZED: lambda value: (
+        isinstance(value, str)
+        or isinstance(value, dict)
+        and all(isinstance(v, str) for k, v in value.items() if k != "_comment")
+    ),
     _INTEGER: lambda value: isinstance(value, int) and not isinstance(value, bool),
     _NUMBER: lambda value: (
         isinstance(value, (int, float)) and not isinstance(value, bool)
@@ -45,7 +51,7 @@ _SCHEMA = {
         "iap": {"productId": _STRING, "localizations": _OBJECT},
         "testflight": {
             "groups": _STRINGS,
-            "changelog": _STRING,
+            "changelog": _LOCALIZED,
             "changelogCommand": _STRINGS,
             "changelogLocale": _STRING,
             "crashlytics": {"uploadSymbols": _STRING, "googleServiceInfo": _STRING},
