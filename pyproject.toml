@@ -30,9 +30,9 @@ keywords = [
 requires-python = ">=3.10"
 dependencies = [
     "beautifulsoup4>=4.15.0",
-    "cyclopts>=4.22.1",
-    "pyjwt[crypto]>=2.10.0",
-    "selenium>=4.46.0",
+    "cyclopts>=4.25.3",
+    "pyjwt[crypto]>=2.15.1",
+    "selenium>=4.54.0",
     "yib>=0.4.0",
 ]
 dynamic = ["version"]
@@ -40,8 +40,8 @@ dynamic = ["version"]
 [project.optional-dependencies]
 docs = [
     "mkdocs>=1.6.1",
-    "mkdocs-gen-files>=0.5.0",
-    "mkdocs-material>=9.6.0",
+    "mkdocs-gen-files>=0.6.1",
+    "mkdocs-material>=9.7.7",
 ]
 
 [project.urls]
@@ -63,5 +63,5 @@ version = "{version}"
 
 [dependency-groups]
 dev = [
-    "pytest>=8.4.1",
+    "pytest>=9.2.0",
 ]
