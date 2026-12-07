@@ -4,6 +4,10 @@
 
 Nothing noticeable unreleased.
 
+## v2026.7
+
+- Updated all dependencies. On Python 3.11 and later, with cyclopts 5, usage errors such as an unknown option exit with code 2 instead of 1.
+
 ## v2026.6
 
 - `y2 asc testflight` can set the changelog in several languages: `asc.testflight.changelog` can be an object keyed by locale, and `changelogCommand` can use `{locale}`.
