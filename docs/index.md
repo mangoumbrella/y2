@@ -42,11 +42,12 @@ Bump the build number of an Xcode project, and commit it:
 y2 asc bump --commit
 ```
 
-Build an iOS app and put it on TestFlight, after a run that sends nothing:
+Build an iOS or macOS app and put it on TestFlight, after a run that sends nothing:
 
 ```console
 y2 asc testflight upload --dry-run
 y2 asc testflight upload
+y2 asc testflight upload --platform macos
 ```
 
 Delete the local branches whose pull request has already been merged:

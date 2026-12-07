@@ -1,4 +1,5 @@
 import pathlib
+from typing import Literal
 
 import cyclopts
 
@@ -162,7 +163,7 @@ def build_and_upload(project_dir: pathlib.Path | None = None):
 
 # Laid out by hand, see _BUMP_HELP.
 _TESTFLIGHT_HELP = """\
-Put an iOS app on TestFlight, without fastlane.
+Put an iOS or macOS app on TestFlight, without fastlane.
 
 `upload` archives a temporary copy of the project, uploads it, waits for App
 Store Connect to process it, sets the changelog, and adds it to beta groups.
@@ -206,9 +207,15 @@ building:
 
     y2 asc testflight distribute 2026.1 12
 
+Builds are for iOS unless --platform says otherwise. To give both apps the same
+build number, bump only after the last one:
+
+    y2 asc testflight upload --no-bump
+    y2 asc testflight upload --platform macos
+
 Uploaded archives move to ~/Library/Developer/Xcode/Archives, where the
 Organizer lists them, and the temporary files are removed. A failed build keeps
-its files, and a dry run its ipa, until `y2 clean`.
+its files, and a dry run its ipa or pkg, until `y2 clean`.
 
 It needs an App Store Connect API key, see `y2 asc --help`.
 
@@ -238,15 +245,18 @@ app.command(testflight)
 @testflight.command(name="upload")
 def testflight_upload(
     *,
+    platform: Literal["ios", "macos"] = "ios",
     dry_run: bool = False,
     bump: bool = True,
     key: str | None = None,
     signing_key: str | None = None,
 ):
-    """Build an iOS app, upload it and distribute it.
+    """Build an app, upload it and distribute it.
 
     Parameters
     ----------
+    platform
+        The platform to build for.
     dry_run
         Build, export and check everything, but send nothing.
     bump
@@ -261,7 +271,11 @@ def testflight_upload(
     from . import testflight_impl
 
     return testflight_impl.upload(
-        dry_run=dry_run, bump=bump, key=key, signing_key=signing_key
+        platform=platform,
+        dry_run=dry_run,
+        bump=bump,
+        key=key,
+        signing_key=signing_key,
     )
 
 
@@ -270,6 +284,7 @@ def testflight_distribute(
     version: str,
     build: str,
     *,
+    platform: Literal["ios", "macos"] = "ios",
     dry_run: bool = False,
     key: str | None = None,
 ):
@@ -281,6 +296,8 @@ def testflight_distribute(
         Version of the build, e.g. 2026.1.
     build
         Build number.
+    platform
+        The platform of the build.
     dry_run
         Check everything, but send nothing.
     key
@@ -290,7 +307,7 @@ def testflight_distribute(
     from . import testflight_impl
 
     return testflight_impl.distribute_uploaded(
-        version, build, dry_run=dry_run, key=key
+        version, build, platform=platform, dry_run=dry_run, key=key
     )
 
 

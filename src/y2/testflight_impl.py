@@ -21,23 +21,48 @@ _WAIT_SECONDS = 60 * 60
 _PENDING_STATES = ("PROCESSING", "IN_EXPORT_COMPLIANCE_REVIEW")
 
 
+class Platform(NamedTuple):
+    """What differs between the platforms an app can ship on."""
+
+    option: str
+    name: str
+    destination: str
+    # The type of file Xcode exports for App Store Connect.
+    package: str
+    asc: str
+    crashlytics: str
+
+
+PLATFORMS = {
+    "ios": Platform("ios", "iOS", "generic/platform=iOS", "ipa", "IOS", "ios"),
+    "macos": Platform(
+        "macos", "macOS", "generic/platform=macOS", "pkg", "MAC_OS", "mac"
+    ),
+}
+
+
 class _Target(NamedTuple):
     """Where a build goes, and everything needed to put it there."""
 
     key: _asc_api.Key
+    platform: Platform
     app_id: str
     groups: list[dict]
     locale: str
 
 
-def _target(settings: _settings.Settings, key: str | None) -> _Target:
+def _target(
+    settings: _settings.Settings, platform: Platform, key: str | None
+) -> _Target:
     check_settings(settings)
     resolved = _asc_api.api_key(key)
     token = _asc_api.bearer_token(resolved)
     app_id = _asc_api.find_app_id(token, settings.require("asc", "bundleId"))
+    check_platform(token, app_id, platform)
     names = settings.get("asc", "testflight", "groups", default=[])
     return _Target(
         key=resolved,
+        platform=platform,
         app_id=app_id,
         groups=find_groups(token, app_id, names),
         locale=settings.get("asc", "testflight", "changelogLocale", default="en-US"),
@@ -45,10 +70,10 @@ def _target(settings: _settings.Settings, key: str | None) -> _Target:
 
 
 def distribute_uploaded(
-    version: str, build: str, *, dry_run: bool, key: str | None
+    version: str, build: str, *, platform: str, dry_run: bool, key: str | None
 ) -> None:
     settings = _settings.load()
-    target = _target(settings, key)
+    target = _target(settings, PLATFORMS[platform], key)
     text = changelog(settings, version)
     if dry_run:
         _report_dry_run(version, build, target.groups, text)
@@ -57,40 +82,45 @@ def distribute_uploaded(
 
 
 def upload(
-    *, dry_run: bool, bump: bool, key: str | None, signing_key: str | None
+    *,
+    platform: str,
+    dry_run: bool,
+    bump: bool,
+    key: str | None,
+    signing_key: str | None,
 ) -> None:
     settings = _settings.load()
     # Everything that can be wrong before a long build is checked first.
     check_build_settings(settings)
     signing = signing_arguments(signing_key)
     crashlytics = crashlytics_paths(settings)
-    target = _target(settings, key)
+    target = _target(settings, PLATFORMS[platform], key)
     project_dir = settings.directory
 
     work_dir = mkdtemp(prefix="testflight.")
     source_root, source_dir = copy_project(project_dir, work_dir)
-    archive = archive_app(settings, source_dir, work_dir, signing)
+    archive = archive_app(settings, target.platform, source_dir, work_dir, signing)
     version, build = archive_versions(archive)
     console.print(f"Archived {version} ({build})")
 
     # The archive can outlast a token.
     token = _asc_api.bearer_token(target.key)
-    if build_exists(token, target.app_id, version, build):
+    if build_exists(token, target, version, build):
         console.fatal(
             f"{version} ({build}) is already on App Store Connect. Run `y2 asc bump`."
         )
     text = changelog(settings, version)
-    ipa = export_ipa(settings, archive, work_dir, signing)
+    package = export_package(settings, target.platform, archive, work_dir, signing)
 
     if dry_run:
-        console.print(f"Exported {ipa}", markup=False)
+        console.print(f"Exported {package}", markup=False)
         _report_dry_run(version, build, target.groups, text)
         remove_build_files(source_root, work_dir)
         shutil.rmtree(archive, ignore_errors=True)
         _remove_logs(work_dir)
         return
 
-    upload_ipa(ipa, target.key)
+    upload_package(package, target.key)
     # Right away, so that nothing that fails from here on can lose the dSYMs.
     saved_archive = save_archive(settings, archive)
     if bump:
@@ -99,7 +129,7 @@ def upload(
     # Before waiting, so a build that never finishes processing still has
     # symbols, and after the upload, so a rejected one leaves none behind.
     if crashlytics:
-        upload_symbols(*crashlytics, saved_archive or archive)
+        upload_symbols(*crashlytics, target.platform, saved_archive or archive)
     distribute(target, version, build, text)
     if saved_archive:
         shutil.rmtree(work_dir, ignore_errors=True)
@@ -211,6 +241,7 @@ def copy_project(
 
 def archive_app(
     settings: _settings.Settings,
+    platform: Platform,
     source_dir: pathlib.Path,
     work_dir: pathlib.Path,
     signing: list[str],
@@ -225,7 +256,7 @@ def archive_app(
             "-scheme",
             settings.require("asc", "scheme"),
             "-destination",
-            "generic/platform=iOS",
+            platform.destination,
             "-archivePath",
             str(archive),
             # Xcode would otherwise keep gigabytes for each temporary copy, where
@@ -266,8 +297,9 @@ def export_options(settings: _settings.Settings) -> dict:
     }
 
 
-def export_ipa(
+def export_package(
     settings: _settings.Settings,
+    platform: Platform,
     archive: pathlib.Path,
     work_dir: pathlib.Path,
     signing: list[str],
@@ -290,10 +322,12 @@ def export_ipa(
         cwd=work_dir,
         log=work_dir / "export.log",
     )
-    ipas = sorted(output.glob("*.ipa"))
-    if len(ipas) != 1:
-        console.fatal(f"Expected one ipa in {output}, found {len(ipas)}.")
-    return ipas[0]
+    packages = sorted(output.glob(f"*.{platform.package}"))
+    if len(packages) != 1:
+        console.fatal(
+            f"Expected one {platform.package} in {output}, found {len(packages)}."
+        )
+    return packages[0]
 
 
 def _xcodebuild(args: list[str], cwd: pathlib.Path, log: pathlib.Path) -> None:
@@ -309,7 +343,7 @@ def _xcodebuild(args: list[str], cwd: pathlib.Path, log: pathlib.Path) -> None:
     console.fatal(f"xcodebuild failed. Full log: {log}")
 
 
-def upload_ipa(ipa: pathlib.Path, key: _asc_api.Key) -> None:
+def upload_package(package: pathlib.Path, key: _asc_api.Key) -> None:
     console.print("Uploading to App Store Connect")
     # Judged by the exit code alone: altool logs "ERROR:" lines on uploads that
     # succeed. The build appearing later is what confirms the upload.
@@ -318,7 +352,7 @@ def upload_ipa(ipa: pathlib.Path, key: _asc_api.Key) -> None:
             "xcrun",
             "altool",
             "--upload-package",
-            str(ipa),
+            str(package),
             "--api-key",
             key.key_id,
             "--api-issuer",
@@ -346,12 +380,17 @@ def crashlytics_paths(
 
 
 def upload_symbols(
-    binary: pathlib.Path, plist: pathlib.Path, archive: pathlib.Path
+    binary: pathlib.Path,
+    plist: pathlib.Path,
+    platform: Platform,
+    archive: pathlib.Path,
 ) -> None:
     dsyms = archive / "dSYMs"
     console.print("Uploading symbols to Crashlytics")
     # The build is already uploaded, so a failure must not stop its distribution.
-    if not _run_quietly([str(binary), "-gsp", str(plist), "-p", "ios", str(dsyms)]):
+    if not _run_quietly(
+        [str(binary), "-gsp", str(plist), "-p", platform.crashlytics, str(dsyms)]
+    ):
         console.warning(f"Symbols were not uploaded. They are in {dsyms}")
 
 
@@ -408,23 +447,32 @@ def find_groups(token: str, app_id: str, names: list[str]) -> list[dict]:
     return [known[name] for name in names]
 
 
-def build_exists(token: str, app_id: str, version: str, build: str) -> bool:
-    return bool(_asc_api.get(token, _build_path(app_id, version, build))["data"])
+def check_platform(token: str, app_id: str, platform: Platform) -> None:
+    # altool only says so once the build is made.
+    path = f"/v1/apps/{app_id}/appStoreVersions?filter[platform]={platform.asc}&limit=1"
+    if not _asc_api.get(token, path)["data"]:
+        console.fatal(
+            f"The app has no {platform.name} platform. Add it on App Store Connect."
+        )
 
 
-def _build_path(app_id: str, version: str, build: str) -> str:
+def build_exists(token: str, target: _Target, version: str, build: str) -> bool:
+    return bool(_asc_api.get(token, _build_path(target, version, build))["data"])
+
+
+def _build_path(target: _Target, version: str, build: str) -> str:
     return (
-        f"/v1/builds?filter[app]={app_id}&filter[version]={build}"
+        f"/v1/builds?filter[app]={target.app_id}&filter[version]={build}"
         f"&filter[preReleaseVersion.version]={version}"
-        "&filter[preReleaseVersion.platform]=IOS&limit=1"
+        f"&filter[preReleaseVersion.platform]={target.platform.asc}&limit=1"
     )
 
 
 def ready_build(
-    token: str, app_id: str, version: str, build: str
+    token: str, target: _Target, version: str, build: str
 ) -> tuple[dict, str] | None:
     """The build and its external state, or None while it is still processing."""
-    data = _asc_api.send("GET", token, _build_path(app_id, version, build))["data"]
+    data = _asc_api.send("GET", token, _build_path(target, version, build))["data"]
     if not data:
         return None
     entry = data[0]
@@ -441,16 +489,14 @@ def ready_build(
     return None if external in _PENDING_STATES else (entry, external)
 
 
-def wait_for_build(
-    key: _asc_api.Key, app_id: str, version: str, build: str
-) -> tuple[dict, str]:
+def wait_for_build(target: _Target, version: str, build: str) -> tuple[dict, str]:
     console.print(f"Waiting for {version} ({build}) to finish processing")
     deadline = time.monotonic() + _WAIT_SECONDS
     while True:
         # Tokens last 15 minutes and processing can take longer.
-        token = _asc_api.bearer_token(key)
+        token = _asc_api.bearer_token(target.key)
         try:
-            ready = ready_build(token, app_id, version, build)
+            ready = ready_build(token, target, version, build)
             if ready:
                 return ready
         except _asc_api.ApiError as error:
@@ -464,15 +510,14 @@ def wait_for_build(
 
 def distribute(target: _Target, version: str, build: str, text: str) -> None:
     try:
-        entry, external = wait_for_build(target.key, target.app_id, version, build)
+        entry, external = wait_for_build(target, version, build)
         token = _asc_api.bearer_token(target.key)
         set_changelog(token, entry["id"], target.locale, text)
         console.print(f"Set the {target.locale} changelog")
         add_to_groups(token, entry["id"], external, target.groups)
     except (SystemExit, KeyboardInterrupt):
-        console.print(
-            f"To pick up from here:\n  {_resume_command(version, build)}", markup=False
-        )
+        command = _resume_command(target.platform, version, build)
+        console.print(f"To pick up from here:\n  {command}", markup=False)
         raise
     console.print(f"{version} ({build}) is on TestFlight")
 
@@ -549,8 +594,9 @@ def add_to_groups(
         )
 
 
-def _resume_command(version: str, build: str) -> str:
-    return f"y2 asc testflight distribute {version} {build}"
+def _resume_command(platform: Platform, version: str, build: str) -> str:
+    option = "" if platform.option == "ios" else f" --platform {platform.option}"
+    return f"y2 asc testflight distribute {version} {build}{option}"
 
 
 def _report_dry_run(version: str, build: str, groups: list[dict], text: str) -> None:
