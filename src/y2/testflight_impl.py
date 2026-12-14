@@ -505,14 +505,15 @@ def check_platform(token: str, app_id: str, platform: Platform) -> None:
 
 
 def build_exists(token: str, target: _Target, version: str, build: str) -> bool:
-    return bool(_asc_api.get(token, _build_path(target, version, build))["data"])
+    path = build_path(target.app_id, target.platform, version, build)
+    return bool(_asc_api.get(token, path)["data"])
 
 
-def _build_path(target: _Target, version: str, build: str) -> str:
+def build_path(app_id: str, platform: Platform, version: str, build: str) -> str:
     return (
-        f"/v1/builds?filter[app]={target.app_id}&filter[version]={build}"
+        f"/v1/builds?filter[app]={app_id}&filter[version]={build}"
         f"&filter[preReleaseVersion.version]={version}"
-        f"&filter[preReleaseVersion.platform]={target.platform.asc}&limit=1"
+        f"&filter[preReleaseVersion.platform]={platform.asc}&limit=1"
     )
 
 
@@ -520,7 +521,8 @@ def ready_build(
     token: str, target: _Target, version: str, build: str
 ) -> tuple[dict, str] | None:
     """The build and its external state, or None while it is still processing."""
-    data = _asc_api.send("GET", token, _build_path(target, version, build))["data"]
+    path = build_path(target.app_id, target.platform, version, build)
+    data = _asc_api.send("GET", token, path)["data"]
     if not data:
         return None
     entry = data[0]

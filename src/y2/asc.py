@@ -1,5 +1,5 @@
 import pathlib
-from typing import Literal
+from typing import Annotated, Literal
 
 import cyclopts
 
@@ -321,6 +321,161 @@ def testflight_distribute(
     return testflight_impl.distribute_uploaded(
         version, build, platform=platform, dry_run=dry_run, key=key
     )
+
+
+# Laid out by hand, see _BUMP_HELP.
+_APP_STORE_HELP = """\
+Get an App Store version ready and submit it for review.
+
+The version has to be on App Store Connect already, and its build on TestFlight.
+A release then goes:
+
+    y2 asc app-store status
+    y2 asc app-store whats-new 2026.1 --file notes.json --yes
+    y2 asc app-store attach 2026.1 12 --yes
+    y2 asc app-store submit 2026.1 --yes
+
+Without --yes, the last three only report what they would do.
+
+`whats-new` takes the text from a JSON file, keyed by locale:
+
+    {
+      "en-US":   "Bug fixes.",
+      "zh-Hans": "修复问题。"
+    }
+
+`y2 asc iap locales` prints the codes. --file - reads standard input, for text
+that another command prints:
+
+    ./notes.sh 2026.1 | y2 asc app-store whats-new 2026.1 --file -
+
+The text is at most 4000 characters, and everything is checked before anything
+is sent. A language that is on App Store Connect but not in the file is
+reported and left alone. One that is only in the file is an error, as a new
+language also needs a description and keywords.
+
+Versions are for iOS unless --platform says otherwise.
+
+It needs an App Store Connect API key, see `y2 asc --help`.\
+"""
+
+
+app_store = cyclopts.App(
+    name="app-store",
+    help=_APP_STORE_HELP,
+    help_format="plaintext",
+)
+app.command(app_store)
+
+
+@app_store.command(name="status")
+def app_store_status(
+    *, platform: Literal["ios", "macos"] = "ios", key: str | None = None
+):
+    """Show the latest App Store versions and TestFlight builds.
+
+    Parameters
+    ----------
+    platform
+        The platform to show.
+    key
+        Name of the App Store Connect API key. Defaults to $Y2_ASC_KEY, then to
+        asc.key in y2.json.
+    """
+    from . import app_store_impl
+
+    return app_store_impl.status(platform=platform, key=key)
+
+
+@app_store.command(name="whats-new")
+def app_store_whats_new(
+    version: str,
+    *,
+    file: Annotated[pathlib.Path, cyclopts.Parameter(allow_leading_hyphen=True)],
+    platform: Literal["ios", "macos"] = "ios",
+    yes: bool = False,
+    key: str | None = None,
+):
+    """Set What's New of a version, in several languages.
+
+    Parameters
+    ----------
+    version
+        The App Store version, e.g. 2026.1.
+    file
+        JSON file with the text keyed by locale, or - for standard input.
+    platform
+        The platform of the version.
+    yes
+        Actually send the changes instead of only reporting them.
+    key
+        Name of the App Store Connect API key. Defaults to $Y2_ASC_KEY, then to
+        asc.key in y2.json.
+    """
+    from . import app_store_impl
+
+    return app_store_impl.whats_new(
+        version, file=file, platform=platform, yes=yes, key=key
+    )
+
+
+@app_store.command(name="attach")
+def app_store_attach(
+    version: str,
+    build: str,
+    *,
+    platform: Literal["ios", "macos"] = "ios",
+    yes: bool = False,
+    key: str | None = None,
+):
+    """Choose the build of a version.
+
+    Parameters
+    ----------
+    version
+        The App Store version, e.g. 2026.1.
+    build
+        Build number, already uploaded and processed.
+    platform
+        The platform of the version.
+    yes
+        Actually attach the build instead of only reporting it.
+    key
+        Name of the App Store Connect API key. Defaults to $Y2_ASC_KEY, then to
+        asc.key in y2.json.
+    """
+    from . import app_store_impl
+
+    return app_store_impl.attach(
+        version, build, platform=platform, yes=yes, key=key
+    )
+
+
+@app_store.command(name="submit")
+def app_store_submit(
+    version: str,
+    *,
+    platform: Literal["ios", "macos"] = "ios",
+    yes: bool = False,
+    key: str | None = None,
+):
+    """Submit a version for App Store review.
+
+    Parameters
+    ----------
+    version
+        The App Store version, e.g. 2026.1.
+    platform
+        The platform of the version.
+    yes
+        Actually submit instead of only reporting what would be submitted.
+    key
+        Name of the App Store Connect API key. Defaults to $Y2_ASC_KEY, then to
+        asc.key in y2.json.
+    """
+    from . import app_store_impl
+
+    return app_store_impl.submit(version, platform=platform, yes=yes, key=key)
 
 
 iap = cyclopts.App(

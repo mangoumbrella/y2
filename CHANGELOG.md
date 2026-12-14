@@ -4,6 +4,10 @@
 
 Nothing noticeable unreleased.
 
+## v2026.8
+
+- New `y2 asc app-store` commands to release a version that is on TestFlight: `status`, `whats-new`, `attach` and `submit`. `whats-new` takes the text in several languages from a JSON file or standard input.
+
 ## v2026.7
 
 - Updated all dependencies. On Python 3.11 and later, with cyclopts 5, usage errors such as an unknown option exit with code 2 instead of 1.
