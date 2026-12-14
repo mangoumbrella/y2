@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+Nothing noticeable unreleased.
+
+## v2026.8
+
 - New `y2 asc app-store` commands to release a version that is on TestFlight: `status`, `whats-new`, `attach` and `submit`. `whats-new` takes the text in several languages from a JSON file or standard input.
 
 ## v2026.7
