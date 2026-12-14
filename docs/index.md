@@ -50,6 +50,20 @@ y2 asc testflight upload
 y2 asc testflight upload --platform macos
 ```
 
+Get an App Store version ready and submit it for review. Without `--yes`, these
+only show what they would do:
+
+```console
+y2 asc app-store status
+y2 asc app-store whats-new 2026.1 --file notes.json --yes
+y2 asc app-store attach 2026.1 12 --yes
+y2 asc app-store submit 2026.1 --yes
+```
+
+`notes.json` holds What's New by language, such as
+`{"en-US": "Bug fixes.", "zh-Hans": "修复问题。"}`. Use `--file -` to read it from
+another command.
+
 Delete the local branches whose pull request has already been merged:
 
 ```console
