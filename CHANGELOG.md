@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+Nothing noticeable unreleased.
+
+## v2026.9
+
 - `y2 asc testflight` and `y2 asc app-store` take `--platform visionos`.
 
 ## v2026.8
