@@ -38,6 +38,10 @@ PLATFORMS = {
     "macos": Platform(
         "macos", "macOS", "generic/platform=macOS", "pkg", "MAC_OS", "mac"
     ),
+    # Crashlytics has no platform of its own for visionOS.
+    "visionos": Platform(
+        "visionos", "visionOS", "generic/platform=visionOS", "ipa", "VISION_OS", "ios"
+    ),
 }
 
 

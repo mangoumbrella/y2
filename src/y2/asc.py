@@ -4,6 +4,10 @@ from typing import Annotated, Literal
 import cyclopts
 
 
+# The keys of testflight_impl.PLATFORMS, which is imported too late to name them.
+_Platform = Literal["ios", "macos", "visionos"]
+
+
 # These help texts are laid out by hand, so their apps opt out of the default
 # reStructuredText rendering, which reflows them into paragraphs.
 _CREDENTIALS_HELP = """\
@@ -163,7 +167,7 @@ def build_and_upload(project_dir: pathlib.Path | None = None):
 
 # Laid out by hand, see _BUMP_HELP.
 _TESTFLIGHT_HELP = """\
-Put an iOS or macOS app on TestFlight, without fastlane.
+Put an iOS, macOS or visionOS app on TestFlight, without fastlane.
 
 `upload` archives a temporary copy of the project, uploads it, waits for App
 Store Connect to process it, sets the changelog, and adds it to beta groups.
@@ -257,7 +261,7 @@ app.command(testflight)
 @testflight.command(name="upload")
 def testflight_upload(
     *,
-    platform: Literal["ios", "macos"] = "ios",
+    platform: _Platform = "ios",
     dry_run: bool = False,
     bump: bool = True,
     key: str | None = None,
@@ -296,7 +300,7 @@ def testflight_distribute(
     version: str,
     build: str,
     *,
-    platform: Literal["ios", "macos"] = "ios",
+    platform: _Platform = "ios",
     dry_run: bool = False,
     key: str | None = None,
 ):
@@ -369,9 +373,7 @@ app.command(app_store)
 
 
 @app_store.command(name="status")
-def app_store_status(
-    *, platform: Literal["ios", "macos"] = "ios", key: str | None = None
-):
+def app_store_status(*, platform: _Platform = "ios", key: str | None = None):
     """Show the latest App Store versions and TestFlight builds.
 
     Parameters
@@ -392,7 +394,7 @@ def app_store_whats_new(
     version: str,
     *,
     file: Annotated[pathlib.Path, cyclopts.Parameter(allow_leading_hyphen=True)],
-    platform: Literal["ios", "macos"] = "ios",
+    platform: _Platform = "ios",
     yes: bool = False,
     key: str | None = None,
 ):
@@ -424,7 +426,7 @@ def app_store_attach(
     version: str,
     build: str,
     *,
-    platform: Literal["ios", "macos"] = "ios",
+    platform: _Platform = "ios",
     yes: bool = False,
     key: str | None = None,
 ):
@@ -455,7 +457,7 @@ def app_store_attach(
 def app_store_submit(
     version: str,
     *,
-    platform: Literal["ios", "macos"] = "ios",
+    platform: _Platform = "ios",
     yes: bool = False,
     key: str | None = None,
 ):
