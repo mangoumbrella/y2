@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-Nothing noticeable unreleased.
+- New `y2 asc testflight feedback` shows the screenshots and crashes that testers sent, and saves them with their crash logs with `--output`.
 
 ## v2026.10
 

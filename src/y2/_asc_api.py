@@ -120,6 +120,11 @@ def upload(operations: list[dict], data: bytes) -> None:
             console.fatal(str(error))
 
 
+def download(url: str) -> bytes:
+    """Get a file from a link that App Store Connect gave out, which needs no token."""
+    return _open(urllib.request.Request(url), "Download", timeout=300)
+
+
 class ApiError(Exception):
     def __init__(self, message: str, transient: bool):
         super().__init__(message)
