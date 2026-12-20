@@ -239,6 +239,10 @@ build number, bump only after the last one:
     y2 asc testflight upload --no-bump
     y2 asc testflight upload --platform macos
 
+To save the screenshots and crashes that testers sent:
+
+    y2 asc testflight feedback --output feedback
+
 Uploaded archives move to ~/Library/Developer/Xcode/Archives, where the
 Organizer lists them, and the temporary files are removed. A failed build keeps
 its files, and a dry run its ipa or pkg, until `y2 clean`.
@@ -335,6 +339,31 @@ def testflight_distribute(
     return testflight_impl.distribute_uploaded(
         version, build, platform=platform, dry_run=dry_run, key=key
     )
+
+
+@testflight.command(name="feedback")
+def testflight_feedback(
+    *,
+    output: pathlib.Path | None = None,
+    limit: int = 20,
+    key: str | None = None,
+):
+    """Show the screenshots and crashes that testers sent, newest first.
+
+    Parameters
+    ----------
+    output
+        Also save each one in a folder of its own in this directory, with its crash
+        log or screenshots. The tester's email address is left out.
+    limit
+        How many to show at most, up to 200.
+    key
+        Name of the App Store Connect API key. Defaults to $Y2_ASC_KEY, then to
+        asc.key in y2.json.
+    """
+    from . import feedback_impl
+
+    return feedback_impl.feedback(output=output, limit=limit, key=key)
 
 
 # Laid out by hand, see _BUMP_HELP.

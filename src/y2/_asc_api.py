@@ -81,6 +81,13 @@ def _named_key(name: str) -> Key:
     return Key(keys[name]["keyId"], keys[name]["issuerId"], path)
 
 
+def connect(settings: _settings.Settings, key: str | None) -> tuple[str, str]:
+    """A token, and the id of the app that y2.json names."""
+    bundle_id = settings.require("asc", "bundleId")
+    token = bearer_token(api_key(key))
+    return token, find_app_id(token, bundle_id)
+
+
 def find_app_id(token: str, bundle_id: str) -> str:
     apps = get(token, f"/v1/apps?filter[bundleId]={bundle_id}&limit=200")["data"]
     if not apps:
@@ -90,6 +97,25 @@ def find_app_id(token: str, bundle_id: str) -> str:
 
 def get(token: str, path: str) -> dict:
     return _request("GET", token, path, None)
+
+
+def get_with_related(token: str, path: str) -> list[tuple[dict, dict[str, list]]]:
+    """Each entry, with the attributes of what the path includes by relationship."""
+    page = get(token, path)
+    included = {
+        (entry["type"], entry["id"]): entry["attributes"]
+        for entry in page.get("included", [])
+    }
+    result = []
+    for entry in page["data"]:
+        related = {}
+        for name, relationship in entry["relationships"].items():
+            data = relationship.get("data") or []
+            links = data if isinstance(data, list) else [data]
+            keys = [(link["type"], link["id"]) for link in links]
+            related[name] = [included[key] for key in keys if key in included]
+        result.append((entry, related))
+    return result
 
 
 def post(token: str, path: str, body: dict) -> dict:
@@ -118,6 +144,11 @@ def upload(operations: list[dict], data: bytes) -> None:
             _open(request, "Upload", timeout=300)
         except ApiError as error:
             console.fatal(str(error))
+
+
+def download(url: str) -> bytes:
+    """Get a file from a link that App Store Connect gave out, which needs no token."""
+    return _open(urllib.request.Request(url), "Download", timeout=300)
 
 
 class ApiError(Exception):
