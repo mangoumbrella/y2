@@ -41,13 +41,15 @@ _IAP_HELP = (
     """\
 Manage in-app purchases.
 
-Localizations are read from the y2.json in your repo:
+Localizations and what App Review needs are read from the y2.json in your repo:
 
     {
       "asc": {
         "bundleId": "com.example.MyApp",
         "iap": {
           "productId": "com.example.MyApp.premium",
+          "reviewNote": "review/remove-ads.txt",
+          "reviewScreenshot": "review/remove-ads.png",
           "localizations": {
             "en-US":   {"name": "Remove ads", "description": "One-time purchase."},
             "zh-Hans": {"name": "移除广告", "description": "一次性付费。"}
@@ -66,11 +68,19 @@ What each field means:
     name           at most 30 characters, surfaced as Product.displayName
     description    at most 45 characters, required by App Store Connect even
                    if your app never displays it
+    reviewNote     optional, a text file of at most 4000 characters that only
+                   App Review reads
+    reviewScreenshot
+                   optional, an image of the purchase in the app; a purchase
+                   stays at Missing Metadata without one
+
+Both paths are relative to the file that names them.
 
 Both limits and every locale code are checked before anything is sent, so
 mistakes surface locally. A locale that exists on App Store Connect but is
 missing from your file is reported and left alone, so copy you would rather
-edit by hand is never touched.
+edit by hand is never touched. The same goes for a review note or screenshot
+the file does not name. A screenshot is sent again only when the file changed.
 
 Start a file, fill it in, preview, then send:
 

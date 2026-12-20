@@ -4,7 +4,7 @@ import sys
 from typing import NamedTuple
 
 from y2 import _asc_api, _settings, iap_impl, testflight_impl
-from y2._config import console
+from y2._config import console, normalized, print_lines
 
 
 # App Store Connect rejects longer text.
@@ -111,8 +111,8 @@ def whats_new(
             continue
         updates.append(locale)
         console.print(f"[yellow]~ {locale}[/yellow]")
-        _print_lines("-", "red", before)
-        _print_lines("+", "green", text)
+        print_lines("-", "red", before)
+        print_lines("+", "green", text)
 
     if not updates:
         console.print("Nothing to do.")
@@ -246,7 +246,7 @@ def whats_new_texts(file: pathlib.Path) -> dict[str, str]:
     ):
         console.fatal(f"{name} must be an object of strings keyed by locale.")
 
-    texts = {locale: _normalized(text) for locale, text in data.items()}
+    texts = {locale: normalized(text) for locale, text in data.items()}
     problems = []
     for locale, text in texts.items():
         if locale not in iap_impl.KNOWN_LOCALES:
@@ -408,13 +408,4 @@ def _get_with_related(token: str, path: str) -> list[tuple[dict, dict[str, list]
 
 
 def _whats_new(attributes: dict) -> str:
-    return _normalized(attributes.get("whatsNew") or "")
-
-
-def _normalized(text: str) -> str:
-    return text.replace("\r\n", "\n").strip()
-
-
-def _print_lines(sign: str, color: str, text: str) -> None:
-    for line in text.splitlines():
-        console.print(f"{sign}     {line}", style=color, markup=False)
+    return normalized(attributes.get("whatsNew") or "")

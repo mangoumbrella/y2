@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-Nothing noticeable unreleased.
+- `y2 asc iap sync` sends the review note and the review screenshot of an in-app
+  purchase, from the files `asc.iap.reviewNote` and `asc.iap.reviewScreenshot`
+  name.
 
 ## v2026.9
 

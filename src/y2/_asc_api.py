@@ -100,6 +100,26 @@ def patch(token: str, path: str, body: dict) -> dict:
     return _request("PATCH", token, path, body)
 
 
+def delete(token: str, path: str) -> dict:
+    return _request("DELETE", token, path, None)
+
+
+def upload(operations: list[dict], data: bytes) -> None:
+    """Send a file in the parts App Store Connect asked for when it was reserved."""
+    for operation in operations:
+        start = operation["offset"]
+        request = urllib.request.Request(
+            operation["url"],
+            data=data[start : start + operation["length"]],
+            method=operation["method"],
+            headers={h["name"]: h["value"] for h in operation["requestHeaders"]},
+        )
+        try:
+            _open(request, "Upload", timeout=300)
+        except ApiError as error:
+            console.fatal(str(error))
+
+
 class ApiError(Exception):
     def __init__(self, message: str, transient: bool):
         super().__init__(message)
@@ -124,18 +144,22 @@ def send(method: str, token: str, path: str, body: dict | None = None) -> dict:
             "Content-Type": "application/json",
         },
     )
+    raw = _open(request, f"{method} {path}", timeout=60)
+    return json.loads(raw) if raw else {}
+
+
+def _open(request: urllib.request.Request, label: str, timeout: int) -> bytes:
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            raw = response.read()
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.read()
     except urllib.error.HTTPError as error:
         raise ApiError(
-            f"{method} {path} returned {error.code}\n  " + _error_detail(error.read()),
+            f"{label} returned {error.code}\n  " + _error_detail(error.read()),
             transient=error.code == 429 or error.code >= 500,
         ) from error
     except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
         reason = getattr(error, "reason", error)
-        raise ApiError(f"{method} {path} failed: {reason}", transient=True) from error
-    return json.loads(raw) if raw else {}
+        raise ApiError(f"{label} failed: {reason}", transient=True) from error
 
 
 def _error_detail(payload: bytes) -> str:
