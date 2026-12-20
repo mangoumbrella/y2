@@ -3,13 +3,15 @@ import json
 import pathlib
 import subprocess
 import sys
+import typing
 
 import pytest
 
-from y2 import _asc_api, _settings, testflight_impl as tf
+from y2 import _asc_api, _settings, asc, testflight_impl as tf
 
 KEY = _asc_api.Key("KID", "ISS", pathlib.Path("key.p8"))
 IOS, MACOS = tf.PLATFORMS["ios"], tf.PLATFORMS["macos"]
+VISIONOS = tf.PLATFORMS["visionos"]
 TARGET = tf._Target(KEY, IOS, "app", [])
 
 BASE = {
@@ -125,7 +127,11 @@ def test_signs_with_the_account_in_xcode_by_default(monkeypatch):
 
 @pytest.mark.parametrize(
     "platform, destination, package",
-    [(IOS, "generic/platform=iOS", "ipa"), (MACOS, "generic/platform=macOS", "pkg")],
+    [
+        (IOS, "generic/platform=iOS", "ipa"),
+        (MACOS, "generic/platform=macOS", "pkg"),
+        (VISIONOS, "generic/platform=visionOS", "ipa"),
+    ],
 )
 def test_builds_for_the_platform(tmp_path, monkeypatch, platform, destination, package):
     seen = []
@@ -140,7 +146,9 @@ def test_builds_for_the_platform(tmp_path, monkeypatch, platform, destination, p
     assert exported.name == f"App.{package}"
 
 
-@pytest.mark.parametrize("platform, name", [(IOS, "IOS"), (MACOS, "MAC_OS")])
+@pytest.mark.parametrize(
+    "platform, name", [(IOS, "IOS"), (MACOS, "MAC_OS"), (VISIONOS, "VISION_OS")]
+)
 def test_looks_for_builds_of_the_platform(monkeypatch, platform, name):
     paths = []
     monkeypatch.setattr(
@@ -150,6 +158,10 @@ def test_looks_for_builds_of_the_platform(monkeypatch, platform, name):
     tf.check_platform("t", "app", platform)
     assert f"filter[preReleaseVersion.platform]={name}&" in paths[0]
     assert f"filter[platform]={name}&" in paths[1]
+
+
+def test_every_platform_is_an_option():
+    assert set(typing.get_args(asc._Platform)) == set(tf.PLATFORMS)
 
 
 def test_missing_platform_stops(monkeypatch):
@@ -166,7 +178,12 @@ def test_missing_platform_stops_before_the_build(run, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "platform, end", [(IOS, "1 2"), (MACOS, "1 2 --platform macos")]
+    "platform, end",
+    [
+        (IOS, "1 2"),
+        (MACOS, "1 2 --platform macos"),
+        (VISIONOS, "1 2 --platform visionos"),
+    ],
 )
 def test_resuming_keeps_the_platform(platform, end):
     assert tf._resume_command(platform, "1", "2").endswith(f"distribute {end}")

@@ -42,12 +42,13 @@ Bump the build number of an Xcode project, and commit it:
 y2 asc bump --commit
 ```
 
-Build an iOS or macOS app and put it on TestFlight, after a run that sends nothing:
+Build an iOS, macOS or visionOS app and put it on TestFlight, after a run that sends nothing:
 
 ```console
 y2 asc testflight upload --dry-run
 y2 asc testflight upload
 y2 asc testflight upload --platform macos
+y2 asc testflight upload --platform visionos
 ```
 
 Get an App Store version ready and submit it for review. Without `--yes`, these
