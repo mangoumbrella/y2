@@ -45,11 +45,11 @@ class _Version(NamedTuple):
 
 
 def status(*, platform: str, key: str | None) -> None:
-    token, app_id = _connect(_settings.load(), key)
+    token, app_id = _asc_api.connect(_settings.load(), key)
     asc = testflight_impl.PLATFORMS[platform].asc
 
     console.print("App Store versions")
-    versions = _get_with_related(
+    versions = _asc_api.get_with_related(
         token,
         f"/v1/apps/{app_id}/appStoreVersions?filter[platform]={asc}&limit=3"
         f"&include=build,appStoreVersionLocalizations&{_ALL_LOCALES}",
@@ -67,7 +67,7 @@ def status(*, platform: str, key: str | None) -> None:
         console.print("  (none)")
 
     console.print("TestFlight builds")
-    builds = _get_with_related(
+    builds = _asc_api.get_with_related(
         token,
         f"/v1/builds?filter[app]={app_id}&filter[preReleaseVersion.platform]={asc}"
         "&sort=-uploadedDate&limit=3&include=preReleaseVersion,buildBetaDetail",
@@ -265,16 +265,10 @@ def whats_new_texts(file: pathlib.Path) -> dict[str, str]:
     return texts
 
 
-def _connect(settings: _settings.Settings, key: str | None) -> tuple[str, str]:
-    bundle_id = settings.require("asc", "bundleId")
-    token = _asc_api.bearer_token(_asc_api.api_key(key))
-    return token, _asc_api.find_app_id(token, bundle_id)
-
-
 def _find_version(
     settings: _settings.Settings, version: str, platform: str, key: str | None
 ) -> _Version:
-    token, app_id = _connect(settings, key)
+    token, app_id = _asc_api.connect(settings, key)
     found_platform = testflight_impl.PLATFORMS[platform]
     found = _asc_api.get(
         token,
@@ -316,7 +310,7 @@ def _localizations(token: str, version_id: str) -> dict[str, dict]:
 
 def _warn_about_whats_new(target: _Version) -> None:
     """Catch text that App Store Connect carried over from the last version."""
-    versions = _get_with_related(
+    versions = _asc_api.get_with_related(
         target.token,
         f"/v1/apps/{target.app_id}/appStoreVersions"
         f"?filter[platform]={target.platform.asc}&limit=2"
@@ -387,24 +381,6 @@ def _usage(token: str, build_id: str) -> str:
             ("crashes", "crashCount"),
         )
     )
-
-
-def _get_with_related(token: str, path: str) -> list[tuple[dict, dict[str, list]]]:
-    """Each entry, with the attributes of what the path includes by relationship."""
-    page = _asc_api.get(token, path)
-    included = {
-        (entry["type"], entry["id"]): entry["attributes"]
-        for entry in page.get("included", [])
-    }
-    result = []
-    for entry in page["data"]:
-        related = {}
-        for name, relationship in entry["relationships"].items():
-            data = relationship.get("data") or []
-            links = data if isinstance(data, list) else [data]
-            related[name] = [included[link["type"], link["id"]] for link in links]
-        result.append((entry, related))
-    return result
 
 
 def _whats_new(attributes: dict) -> str:

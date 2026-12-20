@@ -33,9 +33,7 @@ _RESOURCES = {
 def feedback(*, output: pathlib.Path | None, limit: int, key: str | None) -> None:
     if not 1 <= limit <= 200:
         console.fatal("--limit must be from 1 to 200.")
-    settings = _settings.load()
-    token = _asc_api.bearer_token(_asc_api.api_key(key))
-    app_id = _asc_api.find_app_id(token, settings.require("asc", "bundleId"))
+    token, app_id = _asc_api.connect(_settings.load(), key)
     submissions = find_submissions(token, app_id, limit)
     if not submissions:
         console.print("No feedback.")
@@ -50,26 +48,14 @@ def find_submissions(token: str, app_id: str, limit: int) -> list[Submission]:
     """The newest feedback of both kinds, newest first."""
     found = []
     for kind, resource in _RESOURCES.items():
-        page = _asc_api.get(
+        entries = _asc_api.get_with_related(
             token,
             f"/v1/apps/{app_id}/{resource}"
             f"?limit={limit}&sort=-createdDate&include=build",
         )
-        builds = {
-            entry["id"]: entry["attributes"]["version"]
-            for entry in page.get("included", [])
-            if entry["type"] == "builds"
-        }
-        for entry in page["data"]:
-            build = entry.get("relationships", {}).get("build", {}).get("data") or {}
-            found.append(
-                Submission(
-                    kind,
-                    entry["id"],
-                    builds.get(build.get("id"), "?"),
-                    entry["attributes"],
-                )
-            )
+        for entry, related in entries:
+            build = next((b["version"] for b in related.get("build", [])), "?")
+            found.append(Submission(kind, entry["id"], build, entry["attributes"]))
     return sorted(found, key=lambda s: s.created, reverse=True)[:limit]
 
 
@@ -104,14 +90,8 @@ def save(token: str, submission: Submission, output: pathlib.Path) -> pathlib.Pa
     )
     if submission.kind == "crash":
         _save_crash_log(token, submission, folder)
-    for number, image in enumerate(submission.attributes.get("screenshots") or [], 1):
-        suffix = pathlib.PurePosixPath(urllib.parse.urlsplit(image["url"]).path).suffix
-        try:
-            data = _asc_api.download(image["url"])
-        except _asc_api.ApiError as error:
-            console.print(f"  Screenshot {number} not saved: {error}", markup=False)
-            continue
-        (folder / f"screenshot-{number}{suffix or '.jpg'}").write_bytes(data)
+    else:
+        _save_screenshots(submission, folder)
     return folder
 
 
@@ -120,7 +100,7 @@ def _save_crash_log(token: str, submission: Submission, folder: pathlib.Path) ->
     try:
         entry = _asc_api.send("GET", token, path).get("data") or {}
     except _asc_api.ApiError as error:
-        console.print(f"  Crash log not saved: {error}", markup=False)
+        console.warning(f"Crash log not saved: {error}")
         return
     text = entry.get("attributes", {}).get("logText")
     if not text:
@@ -129,3 +109,13 @@ def _save_crash_log(token: str, submission: Submission, folder: pathlib.Path) ->
     # Xcode opens both formats, but tells them apart by their names.
     name = "crash.ips" if text.lstrip().startswith("{") else "crash.crash"
     (folder / name).write_text(text, encoding="utf-8")
+
+
+def _save_screenshots(submission: Submission, folder: pathlib.Path) -> None:
+    for number, image in enumerate(submission.attributes.get("screenshots") or [], 1):
+        suffix = pathlib.PurePosixPath(urllib.parse.urlsplit(image["url"]).path).suffix
+        path = folder / f"screenshot-{number}{suffix or '.jpg'}"
+        try:
+            path.write_bytes(_asc_api.download(image["url"]))
+        except _asc_api.ApiError as error:
+            console.warning(f"Screenshot {number} not saved: {error}")

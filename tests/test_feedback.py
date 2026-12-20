@@ -105,3 +105,12 @@ def test_saves_screenshots(api, tmp_path):
 def test_limit_is_checked(limit):
     with pytest.raises(SystemExit):
         asc.app(["testflight", "feedback", "--limit", limit])
+
+
+def test_a_missing_screenshot_keeps_the_rest(api, monkeypatch, tmp_path):
+    def fail(url):
+        raise _asc_api.ApiError("403", transient=False)
+
+    monkeypatch.setattr(_asc_api, "download", fail)
+    folder = fb.save("t", fb.find_submissions("t", "app", 20)[0], tmp_path)
+    assert [path.name for path in folder.iterdir()] == ["feedback.json"]
