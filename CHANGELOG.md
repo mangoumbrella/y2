@@ -4,6 +4,12 @@
 
 Nothing noticeable unreleased.
 
+## v2026.10
+
+- `y2 asc iap sync` sends the review note and the review screenshot of an in-app
+  purchase, from the files `asc.iap.reviewNote` and `asc.iap.reviewScreenshot`
+  name.
+
 ## v2026.9
 
 - `y2 asc testflight` and `y2 asc app-store` take `--platform visionos`.

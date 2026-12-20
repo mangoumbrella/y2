@@ -48,7 +48,12 @@ _SCHEMA = {
         "project": _STRING,
         "workspace": _STRING,
         "scheme": _STRING,
-        "iap": {"productId": _STRING, "localizations": _OBJECT},
+        "iap": {
+            "productId": _STRING,
+            "localizations": _OBJECT,
+            "reviewNote": _STRING,
+            "reviewScreenshot": _STRING,
+        },
         "testflight": {
             "groups": _STRINGS,
             "changelog": _LOCALIZED,

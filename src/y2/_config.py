@@ -7,6 +7,16 @@ from yib.yconsole import Console
 console = Console(stderr=True)
 
 
+def normalized(text: str) -> str:
+    """Text as App Store Connect hands it back, for telling whether it changed."""
+    return text.replace("\r\n", "\n").strip()
+
+
+def print_lines(sign: str, color: str, text: str) -> None:
+    for line in text.splitlines():
+        console.print(f"{sign}     {line}", style=color, markup=False)
+
+
 def get_tempdir_root() -> pathlib.Path:
     return pathlib.Path(tempfile.gettempdir()) / "y2"
 

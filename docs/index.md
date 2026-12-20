@@ -91,7 +91,12 @@ nearest parent inside the repository. Its sections follow the commands:
     "signingKey": "admin",
     "project": "MyApp.xcodeproj",
     "scheme": "MyApp",
-    "iap": {"productId": "com.example.MyApp.premium", "localizations": {}},
+    "iap": {
+      "productId": "com.example.MyApp.premium",
+      "localizations": {},
+      "reviewNote": "review/remove-ads.txt",
+      "reviewScreenshot": "review/remove-ads.png"
+    },
     "testflight": {"groups": ["Beta Testers"], "changelog": "Version {version}."}
   },
   "gh": {"cleanup": {"baseBranch": "main"}},
