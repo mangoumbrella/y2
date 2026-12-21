@@ -7,6 +7,12 @@ import pytest
 from y2 import _asc_api, iap_impl
 from y2.__main__ import app
 
+from conftest import skip_on_windows
+
+pytestmark = skip_on_windows(
+    "In-app purchases are for apps, which need a Mac to build."
+)
+
 IMAGE = b"png bytes"
 SCREENSHOTS = "/v1/inAppPurchaseAppStoreReviewScreenshots"
 
