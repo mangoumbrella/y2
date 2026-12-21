@@ -51,7 +51,7 @@ class FakeAsc:
 def asc(tmp_path, monkeypatch):
     fake = FakeAsc()
     monkeypatch.setattr(_asc_api, "_request", fake.request)
-    monkeypatch.setattr(iap_impl, "upload", fake.upload)
+    monkeypatch.setattr(_asc_api, "upload", fake.upload)
     monkeypatch.setattr(iap_impl, "api_key", lambda name: None)
     monkeypatch.setattr(iap_impl, "bearer_token", lambda key: "token")
     (tmp_path / ".git").mkdir()

@@ -4,6 +4,11 @@
 
 Nothing noticeable unreleased.
 
+## v2026.12
+
+- New `y2 asc app-store create` creates a version on App Store Connect.
+- New `y2 asc app-store assets` sets the product page header and search results images of a version, one for all languages or one for each.
+
 ## v2026.11
 
 - New `y2 asc testflight feedback` shows the screenshots and crashes that testers sent, and saves them with their crash logs with `--output`.

@@ -370,15 +370,18 @@ def testflight_feedback(
 _APP_STORE_HELP = """\
 Get an App Store version ready and submit it for review.
 
-The version has to be on App Store Connect already, and its build on TestFlight.
-A release then goes:
+With a build on TestFlight, a release goes:
 
     y2 asc app-store status
+    y2 asc app-store create 2026.1 --yes
     y2 asc app-store whats-new 2026.1 --file notes.json --yes
+    y2 asc app-store assets 2026.1 --header header.png --yes
     y2 asc app-store attach 2026.1 12 --yes
     y2 asc app-store submit 2026.1 --yes
 
-Without --yes, the last three only report what they would do.
+Without --yes, all but the first only report what they would do.
+
+`create` takes over how the last version was released and its copyright.
 
 `whats-new` takes the text from a JSON file, keyed by locale:
 
@@ -428,6 +431,33 @@ def app_store_status(*, platform: _Platform = "ios", key: str | None = None):
     return app_store_impl.status(platform=platform, key=key)
 
 
+@app_store.command(name="create")
+def app_store_create(
+    version: str,
+    *,
+    platform: _Platform = "ios",
+    yes: bool = False,
+    key: str | None = None,
+):
+    """Create a version on App Store Connect.
+
+    Parameters
+    ----------
+    version
+        The App Store version, e.g. 2026.1.
+    platform
+        The platform of the version.
+    yes
+        Actually create the version instead of only reporting it.
+    key
+        Name of the App Store Connect API key. Defaults to $Y2_ASC_KEY, then to
+        asc.key in y2.json.
+    """
+    from . import app_store_impl
+
+    return app_store_impl.create(version, platform=platform, yes=yes, key=key)
+
+
 @app_store.command(name="whats-new")
 def app_store_whats_new(
     version: str,
@@ -457,6 +487,47 @@ def app_store_whats_new(
 
     return app_store_impl.whats_new(
         version, file=file, platform=platform, yes=yes, key=key
+    )
+
+
+@app_store.command(name="assets")
+def app_store_assets(
+    version: str,
+    *,
+    header: str | None = None,
+    search_results: str | None = None,
+    platform: _Platform = "ios",
+    yes: bool = False,
+    key: str | None = None,
+):
+    """Set the product page header and search results images of a version.
+
+    Parameters
+    ----------
+    version
+        The App Store version, e.g. 2026.1.
+    header
+        Image for the top of the product page. {locale} in the path stands for each
+        language of the version.
+    search_results
+        Image for search results, with the same use of {locale}.
+    platform
+        The platform of the version.
+    yes
+        Actually send the images instead of only reporting them.
+    key
+        Name of the App Store Connect API key. Defaults to $Y2_ASC_KEY, then to
+        asc.key in y2.json.
+    """
+    from . import app_store_assets_impl
+
+    return app_store_assets_impl.assets(
+        version,
+        header=header,
+        search_results=search_results,
+        platform=platform,
+        yes=yes,
+        key=key,
     )
 
 
