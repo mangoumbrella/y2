@@ -210,18 +210,6 @@ def test_bump_uses_the_project(repo):
     assert (project / "project.pbxproj").read_text().count("VERSION_BUILD = 2;") == 2
 
 
-def test_build_and_upload_uses_the_directory(repo, monkeypatch):
-    write(repo, {})
-    (repo / "fastlane").mkdir()
-    (repo / "fastlane" / "Gymfile").touch()
-    ran = []
-    monkeypatch.setattr(
-        xcode_impl.subprocess, "check_call", lambda args, **kw: ran.append(args)
-    )
-    xcode_impl.build_and_upload()
-    assert ran[0][:3] == ["cp", "-r", repo]
-
-
 def test_gh_cleanup_uses_the_base_branch(repo, monkeypatch):
     write(repo, {"gh": {"cleanup": {"baseBranch": "trunk"}}})
     monkeypatch.setattr(gh_impl, "_preflight", lambda: None)

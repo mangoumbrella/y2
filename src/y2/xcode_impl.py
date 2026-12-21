@@ -1,12 +1,10 @@
 from datetime import datetime
-import os
 import pathlib
 import re
-import shutil
 import subprocess
 
 from y2 import _settings
-from y2._config import console, mkdtemp
+from y2._config import console
 
 
 _PBXPROJ = "project.pbxproj"
@@ -74,35 +72,6 @@ def build_version(xcode_project: pathlib.Path) -> str | None:
     content = (xcode_project / _PBXPROJ).read_text(encoding="utf-8")
     match = re.search(r"\n\s+VERSION_BUILD = (\d+);", content)
     return match[1] if match else None
-
-
-def build_and_upload(project_dir: pathlib.Path | None = None):
-    if project_dir:
-        project_dir = project_dir.absolute()
-    else:
-        project_dir = _settings.load().directory
-
-    if not (project_dir / "fastlane" / "Gymfile").exists():
-        console.fatal(
-            "Missing the fastlane/Gymfile file. (Run `fastlane gym init` to initialize.)"
-        )
-
-    depot_dir = project_dir.absolute()
-    if not (depot_dir / ".git").exists():
-        depot_dir = depot_dir.parent
-
-    tmp_dir = mkdtemp(prefix="build.")
-    console.print(f"Copying {depot_dir!s} to {tmp_dir!s}")
-    work_dir = tmp_dir / depot_dir.name / project_dir.relative_to(depot_dir)
-    try:
-        subprocess.check_call(["cp", "-r", depot_dir, tmp_dir])
-        env = os.environ.copy()
-        env["FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT"] = "120"
-        subprocess.check_call(
-            ["bundle", "exec", "fastlane", "build_and_upload"], env=env, cwd=work_dir
-        )
-    finally:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def _ensure_git_clean(directory: pathlib.Path) -> None:

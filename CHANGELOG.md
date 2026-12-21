@@ -4,9 +4,10 @@
 
 - `y2 asc testflight upload` removes its copy of the project and its build files when
   it fails or is interrupted, not only when it succeeds.
-- `y2 build-and-upload` removes its temporary copy of the project when it ends.
-- Both remove temporary directories of earlier runs after three days, including
+- It also removes temporary directories of earlier runs after three days, including
   archives and packages that were kept there.
+- `y2 asc build-and-upload`, which needed fastlane, is gone. Use
+  `y2 asc testflight upload`.
 
 ## v2026.12
 
