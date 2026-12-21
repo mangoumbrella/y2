@@ -11,7 +11,7 @@ from y2 import _asc_api, _settings, asc, testflight_impl as tf
 
 from conftest import skip_on_windows
 
-pytestmark = skip_on_windows
+pytestmark = skip_on_windows("Building and uploading an app needs a Mac.")
 
 KEY = _asc_api.Key("KID", "ISS", pathlib.Path("key.p8"))
 IOS, MACOS = tf.PLATFORMS["ios"], tf.PLATFORMS["macos"]

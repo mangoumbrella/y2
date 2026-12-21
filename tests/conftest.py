@@ -5,10 +5,8 @@ import pytest
 from y2 import _config
 
 
-skip_on_windows = pytest.mark.skipif(
-    sys.platform == "win32",
-    reason="Building an app and sending it to App Store Connect needs a Mac.",
-)
+def skip_on_windows(reason: str) -> pytest.MarkDecorator:
+    return pytest.mark.skipif(sys.platform == "win32", reason=reason)
 
 
 @pytest.fixture(autouse=True)

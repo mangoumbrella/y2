@@ -9,7 +9,9 @@ from y2 import _config, xcode_impl
 
 from conftest import skip_on_windows
 
-pytestmark = skip_on_windows
+pytestmark = skip_on_windows(
+    "Only building an app uses the temporary directories, which needs a Mac."
+)
 
 
 def names(root):

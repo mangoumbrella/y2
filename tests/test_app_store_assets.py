@@ -9,7 +9,7 @@ from y2.__main__ import app
 
 from conftest import skip_on_windows
 
-pytestmark = skip_on_windows
+pytestmark = skip_on_windows("Releasing an app on the App Store needs a Mac.")
 
 HEADER = "PRODUCT_PAGE_HEADER_ASSET"
 SEARCH = "APP_STORE_SEARCH_RESULTS_ASSET"
