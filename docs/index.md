@@ -56,6 +56,7 @@ only show what they would do:
 
 ```console
 y2 asc app-store status
+y2 asc app-store create 2026.1 --yes
 y2 asc app-store whats-new 2026.1 --file notes.json --yes
 y2 asc app-store assets 2026.1 --header header.png --yes
 y2 asc app-store attach 2026.1 12 --yes

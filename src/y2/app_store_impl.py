@@ -20,6 +20,9 @@ _EDITABLE_STATES = (
     "READY_FOR_REVIEW",
 )
 
+# A version in any other state is in the way of a new one.
+_RELEASED_STATES = ("READY_FOR_DISTRIBUTION", "REPLACED_WITH_NEW_VERSION")
+
 # Included localizations are cut off at a lower number by default. 50 is the most
 # App Store Connect allows.
 _ALL_LOCALES = "limit[appStoreVersionLocalizations]=50"
@@ -84,6 +87,59 @@ def status(*, platform: str, key: str | None) -> None:
         )
     if not builds:
         console.print("  (none)")
+
+
+def create(version: str, *, platform: str, yes: bool, key: str | None) -> None:
+    token, app_id = _asc_api.connect(_settings.load(), key)
+    found_platform = testflight_impl.PLATFORMS[platform]
+    versions = [
+        entry["attributes"]
+        for entry in _asc_api.get(
+            token,
+            f"/v1/apps/{app_id}/appStoreVersions"
+            f"?filter[platform]={found_platform.asc}&limit=200",
+        )["data"]
+    ]
+    for attributes in versions:
+        name, state = attributes["versionString"], attributes.get("appVersionState")
+        if name == version:
+            console.print(f"{version} already exists, it is {state}. Nothing to do.")
+            return
+        if state not in _RELEASED_STATES:
+            console.fatal(
+                f"{name} is {state}. App Store Connect takes a new version only once "
+                "that one is released."
+            )
+
+    attributes = {"platform": found_platform.asc, "versionString": version}
+    console.print(f"[green]+ {found_platform.name} {version}[/green]")
+    if versions:
+        previous = versions[0]
+        release = previous.get("releaseType")
+        # The date of a scheduled release belongs to that version alone.
+        if release in ("AFTER_APPROVAL", "MANUAL"):
+            attributes["releaseType"] = release
+            console.print(f"  release: {_RELEASES[release]}")
+        if previous.get("copyright"):
+            attributes["copyright"] = previous["copyright"]
+            console.print(f"  copyright: {previous['copyright']}", markup=False)
+    if not yes:
+        console.print("Dry run. Re-run with [cyan]--yes[/cyan] to create this version.")
+        return
+
+    created = _asc_api.post(
+        token,
+        "/v1/appStoreVersions",
+        {
+            "data": {
+                "type": "appStoreVersions",
+                "attributes": attributes,
+                "relationships": {"app": {"data": {"type": "apps", "id": app_id}}},
+            }
+        },
+    )["data"]
+    locales = sorted(localizations(token, created["id"]))
+    console.print(f"Created {version} with: {', '.join(locales) or 'no languages'}")
 
 
 def whats_new(
@@ -274,7 +330,7 @@ def find_version(
     if not found:
         console.fatal(
             f"There is no {found_platform.name} version {version} on App Store "
-            "Connect. Create it there first."
+            "Connect. Run `y2 asc app-store create`."
         )
     target = Version(
         token, app_id, found_platform, version, found[0]["id"], found[0]["attributes"]

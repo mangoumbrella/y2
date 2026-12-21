@@ -21,6 +21,7 @@ class FakeAsc:
 
     def __init__(self):
         self.state = "PREPARE_FOR_SUBMISSION"
+        self.release = "AFTER_APPROVAL"
         self.texts = {"v3": dict.fromkeys(LOCALES, "Old"), "v2": dict.fromkeys(LOCALES, "Old")}
         self.attached = {"v2": "b1", "v3": None}
         self.builds = {"b1": ("1", "VALID", False), "b2": ("2", "VALID", False)}
@@ -37,7 +38,8 @@ class FakeAsc:
             "attributes": {
                 "versionString": name,
                 "appVersionState": state,
-                "releaseType": "AFTER_APPROVAL",
+                "releaseType": self.release,
+                "copyright": "Example",
             },
             "relationships": {
                 "build": {"data": self.attached[id] and link(self.build(self.attached[id]))},
@@ -131,6 +133,8 @@ class FakeAsc:
         if path == "/v1/reviewSubmissions":
             self.submissions["new"] = ("READY_FOR_REVIEW", [])
             return {"data": {"id": "new"}}
+        if path == "/v1/appStoreVersions":
+            return {"data": {"id": "v3"}}
         return {}
 
     @property
@@ -177,6 +181,43 @@ def test_status(asc, capsys):
 def test_nothing_is_sent_without_yes(asc, args):
     asc.attached["v3"] = "b1"
     assert run(*args) == 0
+    assert not asc.sent
+
+
+@pytest.mark.parametrize(
+    "release, carried",
+    [("MANUAL", {"releaseType": "MANUAL"}), ("SCHEDULED", {})],
+)
+def test_create_follows_the_last_version(asc, capsys, release, carried):
+    asc.state = "READY_FOR_DISTRIBUTION"
+    asc.release = release
+    assert run("create", "2026.4", "--yes") == 0
+    ((method, path, data),) = asc.sent
+    assert (method, path) == ("POST", "/v1/appStoreVersions")
+    assert data["attributes"] == {
+        "platform": "IOS",
+        "versionString": "2026.4",
+        "copyright": "Example",
+        **carried,
+    }
+    assert data["relationships"]["app"]["data"]["id"] == "app"
+    assert "Created 2026.4 with: en-US, es-ES" in capsys.readouterr().err
+
+
+def test_create_needs_yes(asc):
+    asc.state = "READY_FOR_DISTRIBUTION"
+    assert run("create", "2026.4") == 0
+    assert not asc.sent
+
+
+def test_create_leaves_an_existing_version_alone(asc):
+    assert run("create", "2026.3", "--yes") == 0
+    assert not asc.sent
+
+
+def test_create_stops_while_another_version_is_open(asc, capsys):
+    assert run("create", "2026.4", "--yes") != 0
+    assert "2026.3 is PREPARE_FOR_SUBMISSION" in capsys.readouterr().err
     assert not asc.sent
 
 
