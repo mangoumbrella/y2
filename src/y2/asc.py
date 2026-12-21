@@ -167,14 +167,6 @@ def bump(
     )
 
 
-@app.command
-def build_and_upload(project_dir: pathlib.Path | None = None):
-    """Build and upload the project using fastlane."""
-    from . import xcode_impl
-
-    return xcode_impl.build_and_upload(project_dir=project_dir)
-
-
 # Laid out by hand, see _BUMP_HELP.
 _TESTFLIGHT_HELP = """\
 Put an iOS, macOS or visionOS app on TestFlight, without fastlane.
