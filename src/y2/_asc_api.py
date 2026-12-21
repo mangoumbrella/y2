@@ -4,7 +4,7 @@ import json
 import os
 import pathlib
 import time
-from typing import NamedTuple
+from typing import Callable, NamedTuple, TypeVar
 import urllib.error
 import urllib.request
 
@@ -13,6 +13,8 @@ from y2._config import console
 
 
 _HOST = "https://api.appstoreconnect.apple.com"
+
+_T = TypeVar("_T")
 
 
 class Key(NamedTuple):
@@ -128,6 +130,75 @@ def patch(token: str, path: str, body: dict) -> dict:
 
 def delete(token: str, path: str) -> dict:
     return _request("DELETE", token, path, None)
+
+
+def create_file(
+    token: str,
+    resource: str,
+    name: str,
+    data: bytes,
+    *,
+    relationships: dict,
+    attributes: dict | None = None,
+    committed: dict | None = None,
+) -> str:
+    """Create a resource that holds a file, and return its id."""
+    reserved = post(
+        token,
+        f"/v1/{resource}",
+        {
+            "data": {
+                "type": resource,
+                "attributes": {
+                    "fileName": name,
+                    "fileSize": len(data),
+                    **(attributes or {}),
+                },
+                "relationships": relationships,
+            }
+        },
+    )["data"]
+    upload(reserved["attributes"]["uploadOperations"], data)
+    patch(
+        token,
+        f"/v1/{resource}/{reserved['id']}",
+        {
+            "data": {
+                "type": resource,
+                "id": reserved["id"],
+                "attributes": {"uploaded": True, **(committed or {})},
+            }
+        },
+    )
+    return reserved["id"]
+
+
+def poll(
+    key: Key,
+    check: Callable[[str], _T | None],
+    *,
+    seconds: float,
+    interval: float,
+    expired: str,
+) -> _T:
+    """Call check with a token until it returns something.
+
+    It has to use send, so that an error which may pass does not end the wait.
+    """
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            # Tokens last 15 minutes and processing can take longer.
+            result = check(bearer_token(key))
+            if result is not None:
+                return result
+        except ApiError as error:
+            if not error.transient:
+                console.fatal(str(error))
+            console.warning(f"{error}, trying again")
+        if time.monotonic() >= deadline:
+            console.fatal(expired)
+        time.sleep(interval)
 
 
 def upload(operations: list[dict], data: bytes) -> None:

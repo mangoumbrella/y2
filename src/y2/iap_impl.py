@@ -6,14 +6,14 @@ from y2 import _settings
 from y2._asc_api import (
     api_key,
     bearer_token,
+    create_file,
     delete,
     find_app_id,
     get,
     patch,
     post,
-    upload,
 )
-from y2._config import console, normalized, print_lines
+from y2._config import console, normalized, print_lines, stop_for_problems
 
 
 # App Store Connect rejects longer values.
@@ -432,11 +432,7 @@ def _validate(
                 f"{locale}: description is {len(description)} characters, "
                 f"limit is {_DESCRIPTION_LIMIT} ({description})"
             )
-    if problems:
-        console.fatal(
-            f"{len(problems)} problem(s) found, nothing was sent:\n  "
-            + "\n  ".join(problems)
-        )
+    stop_for_problems(problems)
 
 
 def _find_purchase(token: str, bundle_id: str, product_id: str) -> dict:
@@ -479,33 +475,13 @@ def _replace_screenshot(
     # A purchase holds one review screenshot, so the old one has to go first.
     if old is not None:
         delete(token, f"/v1/inAppPurchaseAppStoreReviewScreenshots/{old['id']}")
-    reserved = post(
+    create_file(
         token,
-        "/v1/inAppPurchaseAppStoreReviewScreenshots",
-        {
-            "data": {
-                "type": "inAppPurchaseAppStoreReviewScreenshots",
-                "attributes": {"fileName": name, "fileSize": len(image)},
-                "relationships": {
-                    "inAppPurchaseV2": {
-                        "data": {"type": "inAppPurchases", "id": purchase_id}
-                    }
-                },
-            }
+        "inAppPurchaseAppStoreReviewScreenshots",
+        name,
+        image,
+        relationships={
+            "inAppPurchaseV2": {"data": {"type": "inAppPurchases", "id": purchase_id}}
         },
-    )["data"]
-    upload(reserved["attributes"]["uploadOperations"], image)
-    patch(
-        token,
-        f"/v1/inAppPurchaseAppStoreReviewScreenshots/{reserved['id']}",
-        {
-            "data": {
-                "type": "inAppPurchaseAppStoreReviewScreenshots",
-                "id": reserved["id"],
-                "attributes": {
-                    "uploaded": True,
-                    "sourceFileChecksum": _checksum(image),
-                },
-            }
-        },
+        committed={"sourceFileChecksum": _checksum(image)},
     )

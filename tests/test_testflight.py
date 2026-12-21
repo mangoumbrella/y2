@@ -59,7 +59,7 @@ def calls(monkeypatch):
 @pytest.fixture
 def no_wait(monkeypatch):
     monkeypatch.setattr(_asc_api, "bearer_token", lambda key: "token")
-    monkeypatch.setattr(tf.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(_asc_api.time, "sleep", lambda seconds: None)
 
 
 def responses(monkeypatch, *queue):

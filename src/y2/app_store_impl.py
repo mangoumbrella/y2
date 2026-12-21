@@ -4,7 +4,7 @@ import sys
 from typing import NamedTuple
 
 from y2 import _asc_api, _settings, iap_impl, testflight_impl
-from y2._config import console, normalized, print_lines
+from y2._config import console, normalized, print_lines, stop_for_problems
 
 
 # App Store Connect rejects longer text.
@@ -31,7 +31,7 @@ _RELEASES = {
 }
 
 
-class _Version(NamedTuple):
+class Version(NamedTuple):
     token: str
     app_id: str
     platform: testflight_impl.Platform
@@ -90,8 +90,8 @@ def whats_new(
     version: str, *, file: pathlib.Path, platform: str, yes: bool, key: str | None
 ) -> None:
     texts = whats_new_texts(file)
-    target = _find_version(_settings.load(), version, platform, key)
-    current = _localizations(target.token, target.id)
+    target = find_version(_settings.load(), version, platform, key)
+    current = localizations(target.token, target.id)
 
     missing = sorted(set(texts) - set(current))
     if missing:
@@ -117,7 +117,7 @@ def whats_new(
     if not updates:
         console.print("Nothing to do.")
         return
-    if not _approved(target, yes, "send these changes"):
+    if not approved(target, yes, "send these changes"):
         return
 
     for locale in updates:
@@ -139,7 +139,7 @@ def whats_new(
 def attach(
     version: str, build: str, *, platform: str, yes: bool, key: str | None
 ) -> None:
-    target = _find_version(_settings.load(), version, platform, key)
+    target = find_version(_settings.load(), version, platform, key)
     found = _asc_api.get(
         target.token,
         testflight_impl.build_path(target.app_id, target.platform, version, build),
@@ -158,7 +158,7 @@ def attach(
         return
     before = attached["attributes"]["version"] if attached else "none"
     console.print(f"build: [red]{before}[/red] to [green]{build}[/green]")
-    if not _approved(target, yes, "attach this build"):
+    if not approved(target, yes, "attach this build"):
         return
     _asc_api.patch(
         target.token,
@@ -169,7 +169,7 @@ def attach(
 
 
 def submit(version: str, *, platform: str, yes: bool, key: str | None) -> None:
-    target = _find_version(_settings.load(), version, platform, key)
+    target = find_version(_settings.load(), version, platform, key)
     if target.state not in _EDITABLE_STATES:
         console.fatal(f"{version} cannot be submitted, it is {target.state}.")
     build = _attached_build(target.token, target.id)
@@ -180,7 +180,7 @@ def submit(version: str, *, platform: str, yes: bool, key: str | None) -> None:
     submission_id, has_version = _open_submission(target)
     release = target.attributes.get("releaseType")
     console.print(f"release: {_RELEASES.get(release, release)}")
-    if not _approved(target, yes, "submit this version for App Store review"):
+    if not approved(target, yes, "submit this version for App Store review"):
         return
 
     if submission_id is None:
@@ -257,17 +257,13 @@ def whats_new_texts(file: pathlib.Path) -> dict[str, str]:
             problems.append(
                 f"{locale}: text is {len(text)} characters, limit is {_WHATS_NEW_LIMIT}"
             )
-    if problems:
-        console.fatal(
-            f"{len(problems)} problem(s) found, nothing was sent:\n  "
-            + "\n  ".join(problems)
-        )
+    stop_for_problems(problems)
     return texts
 
 
-def _find_version(
+def find_version(
     settings: _settings.Settings, version: str, platform: str, key: str | None
-) -> _Version:
+) -> Version:
     token, app_id = _asc_api.connect(settings, key)
     found_platform = testflight_impl.PLATFORMS[platform]
     found = _asc_api.get(
@@ -280,14 +276,14 @@ def _find_version(
             f"There is no {found_platform.name} version {version} on App Store "
             "Connect. Create it there first."
         )
-    target = _Version(
+    target = Version(
         token, app_id, found_platform, version, found[0]["id"], found[0]["attributes"]
     )
     console.print(f"[cyan]{version}[/cyan] state={target.state}")
     return target
 
 
-def _approved(target: _Version, yes: bool, action: str) -> bool:
+def approved(target: Version, yes: bool, action: str) -> bool:
     """Whether to send anything, after saying what stands in the way."""
     if target.state not in _EDITABLE_STATES:
         console.warning(f"App Store Connect may refuse, {target.name} is {target.state}.")
@@ -300,7 +296,7 @@ def _attached_build(token: str, version_id: str) -> dict | None:
     return _asc_api.get(token, f"/v1/appStoreVersions/{version_id}/build").get("data")
 
 
-def _localizations(token: str, version_id: str) -> dict[str, dict]:
+def localizations(token: str, version_id: str) -> dict[str, dict]:
     page = _asc_api.get(
         token,
         f"/v1/appStoreVersions/{version_id}/appStoreVersionLocalizations?limit=200",
@@ -308,7 +304,7 @@ def _localizations(token: str, version_id: str) -> dict[str, dict]:
     return {entry["attributes"]["locale"]: entry for entry in page["data"]}
 
 
-def _warn_about_whats_new(target: _Version) -> None:
+def _warn_about_whats_new(target: Version) -> None:
     """Catch text that App Store Connect carried over from the last version."""
     versions = _asc_api.get_with_related(
         target.token,
@@ -327,7 +323,7 @@ def _warn_about_whats_new(target: _Version) -> None:
         for attributes in related["appStoreVersionLocalizations"]
     }
     for locale, localization in sorted(
-        _localizations(target.token, target.id).items()
+        localizations(target.token, target.id).items()
     ):
         text = _whats_new(localization["attributes"])
         if not text:
@@ -336,7 +332,7 @@ def _warn_about_whats_new(target: _Version) -> None:
             console.warning(f"{locale}: What's New is the same as in {name}.")
 
 
-def _open_submission(target: _Version) -> tuple[str | None, bool]:
+def _open_submission(target: Version) -> tuple[str | None, bool]:
     """A submission that was not sent, and whether the version is already in it."""
     submissions = _asc_api.get(
         target.token,

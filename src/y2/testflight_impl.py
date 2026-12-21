@@ -4,7 +4,6 @@ import pathlib
 import plistlib
 import shutil
 import subprocess
-import time
 from typing import NamedTuple
 
 from y2 import _asc_api, _settings, iap_impl, xcode_impl
@@ -545,21 +544,13 @@ def ready_build(
 
 def wait_for_build(target: _Target, version: str, build: str) -> tuple[dict, str]:
     console.print(f"Waiting for {version} ({build}) to finish processing")
-    deadline = time.monotonic() + _WAIT_SECONDS
-    while True:
-        # Tokens last 15 minutes and processing can take longer.
-        token = _asc_api.bearer_token(target.key)
-        try:
-            ready = ready_build(token, target, version, build)
-            if ready:
-                return ready
-        except _asc_api.ApiError as error:
-            if not error.transient:
-                console.fatal(str(error))
-            console.warning(f"{error}, trying again")
-        if time.monotonic() >= deadline:
-            console.fatal(f"{version} ({build}) is still not ready.")
-        time.sleep(_POLL_SECONDS)
+    return _asc_api.poll(
+        target.key,
+        lambda token: ready_build(token, target, version, build),
+        seconds=_WAIT_SECONDS,
+        interval=_POLL_SECONDS,
+        expired=f"{version} ({build}) is still not ready.",
+    )
 
 
 def distribute(

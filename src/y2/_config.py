@@ -17,6 +17,14 @@ def print_lines(sign: str, color: str, text: str) -> None:
         console.print(f"{sign}     {line}", style=color, markup=False)
 
 
+def stop_for_problems(problems: list[str]) -> None:
+    if problems:
+        console.fatal(
+            f"{len(problems)} problem(s) found, nothing was sent:\n  "
+            + "\n  ".join(problems)
+        )
+
+
 def get_tempdir_root() -> pathlib.Path:
     return pathlib.Path(tempfile.gettempdir()) / "y2"
 
