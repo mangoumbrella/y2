@@ -231,6 +231,10 @@ build number, bump only after the last one:
     y2 asc testflight upload --no-bump
     y2 asc testflight upload --platform macos
 
+To see whether the latest builds are through beta review and being tested:
+
+    y2 asc app-store status
+
 To save the screenshots and crashes that testers sent:
 
     y2 asc testflight feedback --output feedback
