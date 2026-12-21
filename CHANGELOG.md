@@ -6,6 +6,8 @@
   it fails or is interrupted, not only when it succeeds.
 - It also removes temporary directories of earlier runs after three days, including
   archives and packages that were kept there.
+- `y2 asc testflight --help` mentions `y2 asc app-store status`, which shows the state
+  of the latest builds.
 - `y2 asc build-and-upload`, which needed fastlane, is gone. Use
   `y2 asc testflight upload`.
 
