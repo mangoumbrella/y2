@@ -7,6 +7,10 @@ import pytest
 from y2 import _asc_api, _image
 from y2.__main__ import app
 
+from conftest import skip_on_windows
+
+pytestmark = skip_on_windows
+
 HEADER = "PRODUCT_PAGE_HEADER_ASSET"
 SEARCH = "APP_STORE_SEARCH_RESULTS_ASSET"
 IMAGES = "/v1/appAssetLibraryImages"

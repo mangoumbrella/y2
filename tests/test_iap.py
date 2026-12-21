@@ -7,6 +7,10 @@ import pytest
 from y2 import _asc_api, iap_impl
 from y2.__main__ import app
 
+from conftest import skip_on_windows
+
+pytestmark = skip_on_windows
+
 IMAGE = b"png bytes"
 SCREENSHOTS = "/v1/inAppPurchaseAppStoreReviewScreenshots"
 

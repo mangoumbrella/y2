@@ -8,6 +8,10 @@ import pytest
 from y2 import _asc_api
 from y2.__main__ import app
 
+from conftest import skip_on_windows
+
+pytestmark = skip_on_windows
+
 LOCALES = ("en-US", "es-ES")
 WHATS_NEW = ("whats-new", "2026.3", "--file", "notes.json")
 

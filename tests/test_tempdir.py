@@ -7,6 +7,10 @@ import pytest
 
 from y2 import _config, xcode_impl
 
+from conftest import skip_on_windows
+
+pytestmark = skip_on_windows
+
 
 def names(root):
     return sorted(path.name for path in root.iterdir())

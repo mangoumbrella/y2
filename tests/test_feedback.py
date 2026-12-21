@@ -4,6 +4,10 @@ import pytest
 
 from y2 import _asc_api, asc, feedback_impl as fb
 
+from conftest import skip_on_windows
+
+pytestmark = skip_on_windows
+
 
 def submission(id, created, build="b1", **attributes):
     return {
