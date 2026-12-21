@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## v2026.13
 
 - `y2 asc testflight upload` removes its copy of the project and its build files when
   it fails or is interrupted, not only when it succeeds.
