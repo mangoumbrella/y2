@@ -99,8 +99,16 @@ def upload(
     project_dir = settings.directory
 
     work_dir = mkdtemp(prefix="testflight.")
-    source_root, source_dir = copy_project(project_dir, work_dir)
-    archive = archive_app(settings, target.platform, source_dir, work_dir, signing)
+    # Gigabytes, needed only to make the archive.
+    build_dir = work_dir / "build"
+    build_dir.mkdir()
+    try:
+        source_dir = copy_project(project_dir, build_dir)
+        archive = archive_app(
+            settings, target.platform, source_dir, build_dir, work_dir, signing
+        )
+    finally:
+        shutil.rmtree(build_dir, ignore_errors=True)
     version, build = archive_versions(archive)
     console.print(f"Archived {version} ({build})")
 
@@ -116,7 +124,6 @@ def upload(
     if dry_run:
         console.print(f"Exported {package}", markup=False)
         _report_dry_run(version, build, target.groups, texts)
-        remove_build_files(source_root, work_dir)
         shutil.rmtree(archive, ignore_errors=True)
         _remove_logs(work_dir)
         return
@@ -126,7 +133,6 @@ def upload(
     saved_archive = save_archive(settings, archive)
     if bump:
         bump_build(settings, build)
-    remove_build_files(source_root, work_dir)
     # Before waiting, so a build that never finishes processing still has
     # symbols, and after the upload, so a rejected one leaves none behind.
     if crashlytics:
@@ -169,16 +175,12 @@ def save_archive(settings: _settings.Settings, archive: pathlib.Path) -> pathlib
         shutil.move(archive, target)
     except OSError as error:
         # The build is already uploaded, so this must not stop its distribution.
-        console.warning(f"Could not save the archive, it stays in {archive}: {error}")
+        console.warning(
+            f"Could not save the archive, it is in {archive} for three days: {error}"
+        )
         return None
     console.print(f"Saved the archive to {target}", markup=False)
     return target
-
-
-def remove_build_files(source_root: pathlib.Path, work_dir: pathlib.Path) -> None:
-    """Remove the parts of a run that take up gigabytes."""
-    shutil.rmtree(source_root, ignore_errors=True)
-    shutil.rmtree(work_dir / "DerivedData", ignore_errors=True)
 
 
 def _remove_logs(work_dir: pathlib.Path) -> None:
@@ -250,25 +252,25 @@ def signing_arguments(name: str | None) -> list[str]:
 
 
 def copy_project(
-    project_dir: pathlib.Path, work_dir: pathlib.Path
-) -> tuple[pathlib.Path, pathlib.Path]:
+    project_dir: pathlib.Path, build_dir: pathlib.Path
+) -> pathlib.Path:
     """Copy the repository, so edits made during the build cannot leak into it.
 
-    Returns the copy of the repository, and of the project inside it.
+    Returns the copy of the project.
     """
     root = project_dir
     if not (root / ".git").exists() and (root.parent / ".git").exists():
         root = root.parent
-    console.print(f"Copying {root} to {work_dir}", markup=False)
-    subprocess.check_call(["cp", "-Rc", str(root), str(work_dir)])
-    copy = work_dir / root.name
-    return copy, copy / project_dir.relative_to(root)
+    console.print(f"Copying {root} to {build_dir}", markup=False)
+    subprocess.check_call(["cp", "-Rc", str(root), str(build_dir)])
+    return build_dir / root.name / project_dir.relative_to(root)
 
 
 def archive_app(
     settings: _settings.Settings,
     platform: Platform,
     source_dir: pathlib.Path,
+    build_dir: pathlib.Path,
     work_dir: pathlib.Path,
     signing: list[str],
 ) -> pathlib.Path:
@@ -288,7 +290,7 @@ def archive_app(
             # Xcode would otherwise keep gigabytes for each temporary copy, where
             # `y2 clean` does not reach.
             "-derivedDataPath",
-            str(work_dir / "DerivedData"),
+            str(build_dir / "DerivedData"),
             *signing,
             "archive",
         ],

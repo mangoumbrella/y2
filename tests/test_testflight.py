@@ -140,7 +140,7 @@ def test_builds_for_the_platform(tmp_path, monkeypatch, platform, destination, p
     for name in ("App.ipa", "App.pkg"):
         (tmp_path / "export" / name).touch()
     found = settings(tmp_path)
-    archive = tf.archive_app(found, platform, tmp_path, tmp_path, [])
+    archive = tf.archive_app(found, platform, tmp_path, tmp_path, tmp_path, [])
     exported = tf.export_package(found, platform, archive, tmp_path, [])
     assert seen[0][seen[0].index("-destination") + 1] == destination
     assert exported.name == f"App.{package}"
@@ -202,7 +202,7 @@ def test_signing_key_is_used_to_archive_and_export(tmp_path, monkeypatch):
     monkeypatch.setattr(tf, "_xcodebuild", xcodebuild)
     found = settings(tmp_path)
     signing = tf.signing_arguments("admin")
-    tf.archive_app(found, IOS, tmp_path, tmp_path, signing)
+    tf.archive_app(found, IOS, tmp_path, tmp_path, tmp_path, signing)
     tf.export_package(found, IOS, tmp_path / "app.xcarchive", tmp_path, signing)
     assert len(seen) == 2
     for args in seen:
@@ -493,14 +493,14 @@ def run(tmp_path, monkeypatch, no_wait):
     monkeypatch.setattr(tf, "upload_package", lambda *args: None)
     monkeypatch.setattr(tf, "distribute", lambda *args, **kwargs: None)
 
-    def copy_project(project_dir, work_dir):
-        copy = work_dir / "repo"
+    def copy_project(project_dir, build_dir):
+        copy = build_dir / "repo"
         copy.mkdir()
-        return copy, copy
+        return copy
 
-    def archive_app(settings, platform, source_dir, work_dir, signing):
+    def archive_app(settings, platform, source_dir, build_dir, work_dir, signing):
         (work_dir / "app.xcarchive" / "dSYMs").mkdir(parents=True)
-        (work_dir / "DerivedData").mkdir()
+        (build_dir / "DerivedData").mkdir()
         (work_dir / "archive.log").touch()
         return work_dir / "app.xcarchive"
 
@@ -550,12 +550,36 @@ def test_failed_distribution_keeps_the_archive_ipa_and_logs(run, monkeypatch):
     assert run.left() == ["archive.log", "export"]
 
 
-def test_failed_upload_keeps_everything(run, monkeypatch):
+def test_failed_upload_keeps_the_archive_ipa_and_logs(run, monkeypatch):
     monkeypatch.setattr(tf, "upload_package", fail)
     with pytest.raises(SystemExit):
         run()
     assert run.saved() == []
-    assert run.left() == ["DerivedData", "app.xcarchive", "archive.log", "export", "repo"]
+    assert run.left() == ["app.xcarchive", "archive.log", "export"]
+
+
+@pytest.mark.parametrize("error", [SystemExit(1), KeyboardInterrupt()])
+def test_failed_build_keeps_only_the_log(run, monkeypatch, error):
+    def archive_app(settings, platform, source_dir, build_dir, work_dir, signing):
+        (build_dir / "DerivedData").mkdir()
+        (work_dir / "archive.log").touch()
+        raise error
+
+    monkeypatch.setattr(tf, "archive_app", archive_app)
+    with pytest.raises(type(error)):
+        run()
+    assert run.left() == ["archive.log"]
+
+
+def test_failed_copy_leaves_nothing(run, monkeypatch):
+    def copy_project(project_dir, build_dir):
+        (build_dir / "repo").mkdir()
+        raise subprocess.CalledProcessError(1, "cp")
+
+    monkeypatch.setattr(tf, "copy_project", copy_project)
+    with pytest.raises(subprocess.CalledProcessError):
+        run()
+    assert run.left() == []
 
 
 def test_dry_run_keeps_only_the_ipa(run):

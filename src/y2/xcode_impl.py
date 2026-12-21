@@ -2,6 +2,7 @@ from datetime import datetime
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 
 from y2 import _settings
@@ -93,12 +94,15 @@ def build_and_upload(project_dir: pathlib.Path | None = None):
     tmp_dir = mkdtemp(prefix="build.")
     console.print(f"Copying {depot_dir!s} to {tmp_dir!s}")
     work_dir = tmp_dir / depot_dir.name / project_dir.relative_to(depot_dir)
-    subprocess.check_call(["cp", "-r", depot_dir, tmp_dir])
-    env = os.environ.copy()
-    env["FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT"] = "120"
-    subprocess.check_call(
-        ["bundle", "exec", "fastlane", "build_and_upload"], env=env, cwd=work_dir
-    )
+    try:
+        subprocess.check_call(["cp", "-r", depot_dir, tmp_dir])
+        env = os.environ.copy()
+        env["FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT"] = "120"
+        subprocess.check_call(
+            ["bundle", "exec", "fastlane", "build_and_upload"], env=env, cwd=work_dir
+        )
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def _ensure_git_clean(directory: pathlib.Path) -> None:
