@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- New `y2 asc app-store metadata` sets the text of a listing, such as the description and keywords, from a directory with a folder per language. Only text that differs is sent.
+- New `y2 asc app-store screenshots` sets the screenshots of a version from such a directory too. It tells the device of an image by its size, and sends only the images that App Store Connect does not have yet.
+
 ## v2026.13
 
 - `y2 asc testflight upload` removes its copy of the project and its build files when

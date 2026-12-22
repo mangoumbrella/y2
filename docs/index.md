@@ -58,6 +58,8 @@ only show what they would do:
 y2 asc app-store status
 y2 asc app-store create 2026.1 --yes
 y2 asc app-store whats-new 2026.1 --file notes.json --yes
+y2 asc app-store metadata 2026.1 --dir store/metadata --yes
+y2 asc app-store screenshots 2026.1 --dir store/screenshots --yes
 y2 asc app-store assets 2026.1 --header header.png --yes
 y2 asc app-store attach 2026.1 12 --yes
 y2 asc app-store submit 2026.1 --yes
@@ -66,6 +68,10 @@ y2 asc app-store submit 2026.1 --yes
 `notes.json` holds What's New by language, such as
 `{"en-US": "Bug fixes.", "zh-Hans": "修复问题。"}`. Use `--file -` to read it from
 another command.
+
+`metadata` and `screenshots` take a directory with a folder per language, such as
+`store/metadata/en-US/description.txt` and `store/screenshots/en-US/01-home.png`.
+What is already on App Store Connect is not sent again.
 
 Delete the local branches whose pull request has already been merged:
 

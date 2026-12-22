@@ -1,4 +1,3 @@
-import hashlib
 import pathlib
 from typing import NamedTuple
 
@@ -95,7 +94,7 @@ def _find_assets(slot: str, pattern: str, locales: list[str]) -> dict[str, _Asse
             if not path.is_file():
                 continue
             data = path.read_bytes()
-            reference = f"{slot}-{hashlib.md5(data).hexdigest()}"
+            reference = f"{slot}-{_asc_api.checksum(data)}"
             loaded[path] = _Asset(path, data, reference)
         found[locale] = loaded[path]
     if not found:

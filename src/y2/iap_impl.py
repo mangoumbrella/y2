@@ -1,4 +1,3 @@
-import hashlib
 import json
 import pathlib
 
@@ -6,6 +5,7 @@ from y2 import _settings
 from y2._asc_api import (
     api_key,
     bearer_token,
+    checksum,
     create_file,
     delete,
     find_app_id,
@@ -147,7 +147,7 @@ def iap_sync(
         old_screenshot = _current_screenshot(token, purchase["id"])
         new_screenshot = old_screenshot is None or old_screenshot["attributes"].get(
             "sourceFileChecksum"
-        ) != _checksum(image)
+        ) != checksum(image)
 
     creates, updates = [], []
     for locale, copy in sorted(localizations.items()):
@@ -455,10 +455,6 @@ def _current_localizations(token: str, purchase_id: str) -> dict:
     return {entry["attributes"]["locale"]: entry for entry in page["data"]}
 
 
-def _checksum(image: bytes) -> str:
-    return hashlib.md5(image).hexdigest()
-
-
 def _current_screenshot(token: str, purchase_id: str) -> dict | None:
     return get(
         token, f"/v2/inAppPurchases/{purchase_id}/appStoreReviewScreenshot"
@@ -483,5 +479,5 @@ def _replace_screenshot(
         relationships={
             "inAppPurchaseV2": {"data": {"type": "inAppPurchases", "id": purchase_id}}
         },
-        committed={"sourceFileChecksum": _checksum(image)},
+        committed={"sourceFileChecksum": checksum(image)},
     )
