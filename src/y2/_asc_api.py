@@ -1,5 +1,6 @@
 """The App Store Connect API client shared by the commands that talk to it."""
 
+import hashlib
 import json
 import os
 import pathlib
@@ -171,6 +172,11 @@ def create_file(
         },
     )
     return reserved["id"]
+
+
+def checksum(data: bytes) -> str:
+    """What App Store Connect compares a file it received against."""
+    return hashlib.md5(data).hexdigest()
 
 
 def poll(

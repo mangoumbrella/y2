@@ -8,7 +8,7 @@ from y2._config import console, normalized, print_lines, stop_for_problems
 
 
 # App Store Connect rejects longer text.
-_WHATS_NEW_LIMIT = 4000
+WHATS_NEW_LIMIT = 4000
 
 _EDITABLE_STATES = (
     "PREPARE_FOR_SUBMISSION",
@@ -309,9 +309,9 @@ def whats_new_texts(file: pathlib.Path) -> dict[str, str]:
             console.warning(f"{locale}: not a known App Store locale.")
         if not text:
             problems.append(f"{locale}: there is no text")
-        elif len(text) > _WHATS_NEW_LIMIT:
+        elif len(text) > WHATS_NEW_LIMIT:
             problems.append(
-                f"{locale}: text is {len(text)} characters, limit is {_WHATS_NEW_LIMIT}"
+                f"{locale}: text is {len(text)} characters, limit is {WHATS_NEW_LIMIT}"
             )
     stop_for_problems(problems)
     return texts
@@ -358,6 +358,27 @@ def localizations(token: str, version_id: str) -> dict[str, dict]:
         f"/v1/appStoreVersions/{version_id}/appStoreVersionLocalizations?limit=200",
     )
     return {entry["attributes"]["locale"]: entry for entry in page["data"]}
+
+
+def locale_folders(
+    directory: pathlib.Path, on_store: set[str], problems: list[str]
+) -> list[pathlib.Path]:
+    """The folders of a directory that are named after a language of the version."""
+    if not directory.is_dir():
+        console.fatal(f"{directory} is not a directory.")
+    found = []
+    for folder in sorted(path for path in directory.iterdir() if path.is_dir()):
+        if folder.name in on_store:
+            found.append(folder)
+        # Other folders are not about a language, such as review_information.
+        elif folder.name in iap_impl.KNOWN_LOCALES:
+            problems.append(
+                f"{folder.name}: not a language of this version on App Store Connect"
+            )
+    untouched = sorted(on_store - {folder.name for folder in found})
+    if untouched:
+        console.print(f"[dim]no folder for: {', '.join(untouched)}[/dim]")
+    return found
 
 
 def _warn_about_whats_new(target: Version) -> None:

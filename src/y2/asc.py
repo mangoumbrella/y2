@@ -371,6 +371,8 @@ With a build on TestFlight, a release goes:
     y2 asc app-store status
     y2 asc app-store create 2026.1 --yes
     y2 asc app-store whats-new 2026.1 --file notes.json --yes
+    y2 asc app-store metadata 2026.1 --dir store/metadata --yes
+    y2 asc app-store screenshots 2026.1 --dir store/screenshots --yes
     y2 asc app-store assets 2026.1 --header header.png --yes
     y2 asc app-store attach 2026.1 12 --yes
     y2 asc app-store submit 2026.1 --yes
@@ -395,6 +397,21 @@ The text is at most 4000 characters, and everything is checked before anything
 is sent. A language that is on App Store Connect but not in the file is
 reported and left alone. One that is only in the file is an error, as a new
 language also needs a description and keywords.
+
+`metadata` and `screenshots` take a directory with a folder per language:
+
+    store/metadata/en-US/description.txt
+    store/screenshots/en-US/01-home.png
+
+The text files are name, subtitle, privacy_url, description, keywords,
+promotional_text, release_notes, marketing_url and support_url, each with .txt.
+A file that is missing or has no text leaves that text alone.
+
+Screenshots are PNG or JPEG. Their size in pixels tells which device they are
+for, and they are shown in the order of their file names. Those of a device
+replace what App Store Connect has for that device, where an image that is
+already there is not sent again. A device or a language with no files here is
+left alone.
 
 Versions are for iOS unless --platform says otherwise.
 
@@ -483,6 +500,70 @@ def app_store_whats_new(
 
     return app_store_impl.whats_new(
         version, file=file, platform=platform, yes=yes, key=key
+    )
+
+
+@app_store.command(name="metadata")
+def app_store_metadata(
+    version: str,
+    *,
+    directory: Annotated[pathlib.Path, cyclopts.Parameter(name="--dir")],
+    platform: _Platform = "ios",
+    yes: bool = False,
+    key: str | None = None,
+):
+    """Set the text of the listing of a version, from a folder per language.
+
+    Parameters
+    ----------
+    version
+        The App Store version, e.g. 2026.1.
+    directory
+        Directory with a folder per language, such as en-US/description.txt.
+    platform
+        The platform of the version.
+    yes
+        Actually send the changes instead of only reporting them.
+    key
+        Name of the App Store Connect API key. Defaults to $Y2_ASC_KEY, then to
+        asc.key in y2.json.
+    """
+    from . import app_store_metadata_impl
+
+    return app_store_metadata_impl.metadata(
+        version, directory=directory, platform=platform, yes=yes, key=key
+    )
+
+
+@app_store.command(name="screenshots")
+def app_store_screenshots(
+    version: str,
+    *,
+    directory: Annotated[pathlib.Path, cyclopts.Parameter(name="--dir")],
+    platform: _Platform = "ios",
+    yes: bool = False,
+    key: str | None = None,
+):
+    """Set the screenshots of a version, from a folder per language.
+
+    Parameters
+    ----------
+    version
+        The App Store version, e.g. 2026.1.
+    directory
+        Directory with a folder of images per language, such as en-US/01.png.
+    platform
+        The platform of the version.
+    yes
+        Actually send the screenshots instead of only reporting them.
+    key
+        Name of the App Store Connect API key. Defaults to $Y2_ASC_KEY, then to
+        asc.key in y2.json.
+    """
+    from . import app_store_screenshots_impl
+
+    return app_store_screenshots_impl.screenshots(
+        version, directory=directory, platform=platform, yes=yes, key=key
     )
 
 
