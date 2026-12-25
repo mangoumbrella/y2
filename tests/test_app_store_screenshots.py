@@ -160,6 +160,14 @@ def test_a_new_device_gets_a_set_and_its_screenshots_in_order(asc):
     }
 
 
+def test_an_apple_watch_screenshot_goes_in_a_set_of_its_own(asc):
+    write("en-US", phone=phone("a"), watch=png(416, 496, "watch"))
+    assert run("--yes") == 0
+    created = [data for method, path, data in asc.sent if (method, path) == ("POST", SETS)]
+    displays = [data["attributes"]["screenshotDisplayType"] for data in created]
+    assert displays == [PHONE, "APP_WATCH_SERIES_10"]
+
+
 def test_screenshots_that_are_the_same_are_not_sent(asc, capsys):
     asc.add_set("en-US", PHONE, phone("a"), phone("b"))
     write("en-US", a=phone("a"), b=phone("b"))
